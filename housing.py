@@ -6,6 +6,7 @@ python housing.py --render 只用 data/ 現有資料產生網頁
       data/house_snap.json(手動快照:媒體/業者最新公布值)、data/house_raw/(自動抓的原始檔,除錯用)
 """
 import csv, io, json, os, sys, time, html, urllib.request
+csv.field_size_limit(min(sys.maxsize, 2 ** 31 - 1))
 from datetime import datetime, timezone, timedelta
 
 D = "data"
@@ -243,6 +244,17 @@ def fetch_dist(n_season=None):
         if not b or not b.startswith(b"PK"):
             say(f"  [house] 實價登錄 {sn} 下載不到(可能還沒公布)" + ("" if not b else f" {b[:120]!r}"))
             continue
+        try:
+            _one_season(sn, b, old)
+        except Exception as e:
+            say(f"  [house] 實價登錄 {sn} 處理失敗,跳過:{e!r}")
+            continue
+        json.dump(old, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))   # 每季存一次
+
+
+def _one_season(sn, b, old):
+    import zipfile
+    if True:
         z = zipfile.ZipFile(io.BytesIO(b))
         names = z.namelist()
         say(f"  [house] 實價登錄 {sn}:{len(names)} 個檔,例 {names[:4]}")
@@ -292,8 +304,6 @@ def fetch_dist(n_season=None):
                 old.setdefault(cty, {}).setdefault(dist, {})[sn] = [n, None if md is None else round(md, 2), ps,
                                                                      None if mo is None else round(mo, 2), len(uo)]
         say(f"  [house] 實價登錄 {sn}:{sum(len(v) for v in acc.values())} 個鄉鎮市區")
-    if old:
-        json.dump(old, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
 
 def fetch():
