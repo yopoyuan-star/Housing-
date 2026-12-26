@@ -105,7 +105,7 @@ STATIS = ("https://statis.moi.gov.tw/micst/webMain.aspx?sys=220&kind=21&type=1&f
           "&compmode=0&outkind=3&fldlst=11&codspc0=0,2,3,2,6,1,9,1,12,1,15,16,&codspc1=0,14,&ym={ym}&ymt={ymt}")
 
 
-def fetch_volume(start=2016):
+def fetch_volume(start=2008):
     """內政部統計查詢網:建物所有權登記─按區域別(買賣),一次查一年(回傳每個月)→ data/house_vol_cnty.csv(22 縣市)+ 全國補到 house_vol.csv"""
     pc = os.path.join(D, "house_vol_cnty.csv")
     old = {r["ym"]: r for r in csv.DictReader(open(pc, encoding="utf-8"))} if os.path.exists(pc) else {}
@@ -203,20 +203,40 @@ def _seasons(n):
     return out                      # 新 → 舊,從上一季開始
 
 
+def _age(r):
+    """屋齡(年):交易年月日 − 建築完成年月,民國 7 位數;算不出來回傳 -1"""
+    try:
+        t, c = str(r.get("交易年月日") or "").strip(), str(r.get("建築完成年月") or "").strip()
+        if len(t) < 6 or len(c) < 6:
+            return -1
+        ty, tm = int(t[:-4]), int(t[-4:-2])
+        cy, cm = int(c[:-4]) if len(c) >= 7 else int(c[:-2]), int(c[-4:-2]) if len(c) >= 7 else int(c[-2:])
+        return (ty - cy) + (tm - cm) / 12
+    except Exception:
+        return -1
+
+
 def _median(a):
     a = sorted(a)
     n = len(a)
     return None if not n else (a[n // 2] if n % 2 else (a[n // 2 - 1] + a[n // 2]) / 2)
 
 
-def fetch_dist(n_season=9):
+def fetch_dist(n_season=None):
     """實價登錄每季 zip → data/house_dist_raw.json {縣市:{區:{季:[成屋筆數, 單價中位(萬/坪), 預售筆數]}}}
     只算有建物、非單獨車位、住宅用途的買賣;單價含車位攤算(實價登錄原欄位)"""
     import zipfile
     p = os.path.join(D, "house_dist_raw.json")
     old = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
-    have = {s for c in old.values() for s in c.get("_全", {})}      # 有縣市合計的季才算抓過
+    have = {s for c in old.values() for s, v in c.get("_全", {}).items() if len(v) >= 5}   # 有中古屋單價的季才算抓過
+    if n_season is None:                                   # 從 2012 Q4(101S4)補到上一季
+        now = datetime.now(TW)
+        n_season = (now.year - 2012) * 4 + (now.month - 1) // 3 - 3
+    t0 = time.time()
     for sn in _seasons(n_season):
+        if time.time() - t0 > 2400:                        # 一次最多跑 40 分鐘,沒抓完的下次接著抓
+            say("  [house] 實價登錄:時間到,剩下的季下次再抓")
+            break
         if sn in have and sn not in _seasons(2):          # 舊季已抓過就跳過(最近兩季每次重抓,資料會補登)
             continue
         b = _get(f"https://plvr.land.moi.gov.tw/DownloadSeason?season={sn}&type=zip&fileName=lvr_landcsv.zip", 2)
@@ -249,8 +269,8 @@ def fetch_dist(n_season=9):
                     continue
                 if use and "住" not in use:
                     continue
-                tot = acc.setdefault(cty, {}).setdefault("_全", [0, [], 0])
-                cell = acc[cty].setdefault(dist, [0, [], 0])
+                tot = acc.setdefault(cty, {}).setdefault("_全", [0, [], 0, []])
+                cell = acc[cty].setdefault(dist, [0, [], 0, []])
                 if kind == 2:
                     tot[2] += 1
                 else:
@@ -259,14 +279,18 @@ def fetch_dist(n_season=9):
                     cell[2] += 1
                     continue
                 cell[0] += 1
-                u = _num(r.get("單價元平方公尺"))
+                u = _num(r.get("單價元平方公尺") or next((v for k, v in r.items() if k and "單價" in k and "平方公尺" in k), None))
                 if u and u > 0:
                     cell[1].append(u * PING / 1e4)
                     tot[1].append(u * PING / 1e4)
+                    if _age(r) >= 3:                     # 中古屋(屋齡 3 年以上):少受新成屋交屋影響,回測用
+                        cell[3].append(u * PING / 1e4)
+                        tot[3].append(u * PING / 1e4)
         for cty, dd in acc.items():
-            for dist, (n, us, ps) in dd.items():
-                md = _median(us)
-                old.setdefault(cty, {}).setdefault(dist, {})[sn] = [n, None if md is None else round(md, 2), ps]
+            for dist, (n, us, ps, uo) in dd.items():
+                md, mo = _median(us), _median(uo)
+                old.setdefault(cty, {}).setdefault(dist, {})[sn] = [n, None if md is None else round(md, 2), ps,
+                                                                     None if mo is None else round(mo, 2), len(uo)]
         say(f"  [house] 實價登錄 {sn}:{sum(len(v) for v in acc.values())} 個鄉鎮市區")
     if old:
         json.dump(old, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
