@@ -1,4 +1,4 @@
-2026-12-27 06:52
+2026-12-27 07:12
   [house] 統計查詢網:要查 [2025, 2026]
   [house] 2025 年:12 個月
   [house] 2026 年:10 個月
@@ -12,118 +12,12 @@
   [house] 實價登錄 115S3:349 個鄉鎮市區
   [house] 實價登錄 115S2:236 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
   [house] 實價登錄 115S2:342 個鄉鎮市區
-  [house] 實價登錄 115S1:240 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 115S1:340 個鄉鎮市區
-  [house] 實價登錄 114S4:236 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 114S4:337 個鄉鎮市區
-  [house] 實價登錄 114S3:239 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 114S3:350 個鄉鎮市區
-  [house] 實價登錄 114S2:237 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 114S2:341 個鄉鎮市區
-  [house] 實價登錄 114S1:239 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 114S1:342 個鄉鎮市區
-  [house] 實價登錄 113S4:240 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 113S4:348 個鄉鎮市區
-  [house] 實價登錄 113S3:242 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 113S3:349 個鄉鎮市區
-  [house] 實價登錄 113S2:238 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 113S2:343 個鄉鎮市區
-  [house] 實價登錄 113S1:234 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 113S1:346 個鄉鎮市區
-  [house] 實價登錄 112S4:239 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 112S4:347 個鄉鎮市區
-  [house] 實價登錄 112S3:235 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 112S3:343 個鄉鎮市區
-  [house] 實價登錄 112S2:238 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 112S2:341 個鄉鎮市區
-  [house] 實價登錄 112S1:234 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 112S1:347 個鄉鎮市區
-  [house] 實價登錄 111S4:239 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 111S4:343 個鄉鎮市區
-  [house] 實價登錄 111S3:232 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 111S3:343 個鄉鎮市區
-  [house] 實價登錄 111S2:234 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 111S2:350 個鄉鎮市區
-  [house] 實價登錄 111S1:235 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 111S1:345 個鄉鎮市區
-  [house] 實價登錄 110S4:236 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 110S4:348 個鄉鎮市區
-  [house] 實價登錄 110S3:229 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 110S3:342 個鄉鎮市區
-  [house] https://plvr.land.moi.gov.tw/DownloadSeason?season=110S2&type=zip&fileName=lvr_landcsv.zip 失敗 1/2: <urlopen error [Errno 111] Connection refused>
-  [house] 實價登錄 110S2:209 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 110S2:352 個鄉鎮市區
-  [house] https://plvr.land.moi.gov.tw/DownloadSeason?season=110S1&type=zip&fileName=lvr_landcsv.zip 失敗 1/2: <urlopen error [Errno 111] Connection refused>
-  [house] 實價登錄 110S1:203 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 110S1:345 個鄉鎮市區
-  [house] https://plvr.land.moi.gov.tw/DownloadSeason?season=109S4&type=zip&fileName=lvr_landcsv.zip 失敗 1/2: <urlopen error [Errno 111] Connection refused>
-  [house] 實價登錄 109S4:199 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 109S4:340 個鄉鎮市區
-  [house] 實價登錄 109S3:200 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 109S3:350 個鄉鎮市區
-  [house] 實價登錄 109S2:200 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 109S2:345 個鄉鎮市區
-  [house] 實價登錄 109S1:196 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 109S1:344 個鄉鎮市區
-  [house] 實價登錄 108S4:200 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 108S4:341 個鄉鎮市區
-  [house] 實價登錄 108S3:193 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 108S3:338 個鄉鎮市區
-  [house] 實價登錄 108S2:196 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 108S2:343 個鄉鎮市區
-  [house] 實價登錄 108S1:196 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 108S1:349 個鄉鎮市區
-  [house] 實價登錄 107S4:189 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 107S4:339 個鄉鎮市區
-  [house] 實價登錄 107S3:196 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 107S3:350 個鄉鎮市區
-  [house] 實價登錄 107S2:188 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 107S2:342 個鄉鎮市區
-  [house] 實價登錄 107S1:184 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 107S1:343 個鄉鎮市區
-  [house] 實價登錄 106S4:188 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 106S4:348 個鄉鎮市區
-  [house] 實價登錄 106S3:182 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 106S3:342 個鄉鎮市區
-  [house] 實價登錄 106S2:192 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 106S2:338 個鄉鎮市區
-  [house] 實價登錄 106S1:189 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 106S1:347 個鄉鎮市區
-  [house] 實價登錄 105S4:191 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 105S4:342 個鄉鎮市區
-  [house] 實價登錄 105S3:187 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 105S3:345 個鄉鎮市區
-  [house] 實價登錄 105S2:194 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 105S2:335 個鄉鎮市區
-  [house] 實價登錄 105S1:196 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 105S1:343 個鄉鎮市區
-  [house] 實價登錄 104S4:180 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 104S4:343 個鄉鎮市區
-  [house] 實價登錄 104S3:189 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 104S3:345 個鄉鎮市區
-  [house] 實價登錄 104S2:192 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 104S2:341 個鄉鎮市區
-  [house] 實價登錄 104S1:195 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 104S1:346 個鄉鎮市區
-  [house] 實價登錄 103S4:188 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 103S4:341 個鄉鎮市區
-  [house] 實價登錄 103S3:192 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 103S3:340 個鄉鎮市區
-  [house] 實價登錄 103S2:186 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 103S2:334 個鄉鎮市區
-  [house] 實價登錄 103S1:197 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 103S1:343 個鄉鎮市區
-  [house] 實價登錄 102S4:189 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 102S4:342 個鄉鎮市區
-  [house] 實價登錄 102S3:196 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 102S3:348 個鄉鎮市區
-  [house] 實價登錄 102S2:195 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 102S2:335 個鄉鎮市區
-  [house] 實價登錄 102S1:189 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 102S1:344 個鄉鎮市區
-  [house] 實價登錄 101S4:185 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
-  [house] 實價登錄 101S4:331 個鄉鎮市區
-  [house] fetch_case 失敗(不影響網頁): NameError("name 'subprocess' is not defined")
+  [house] https://plvr.land.moi.gov.tw/Download?PayType=saleremark&fileName=z_lvr_buildcase.xls 失敗 1/4: HTTP Error 404: 
+  [house] https://plvr.land.moi.gov.tw/Download?PayType=saleremark&fileName=z_lvr_buildcase.xls 失敗 2/4: HTTP Error 404: 
+  [house] https://plvr.land.moi.gov.tw/Download?PayType=saleremark&fileName=z_lvr_buildcase.xls 失敗 3/4: HTTP Error 404: 
+  [house] https://plvr.land.moi.gov.tw/Download?PayType=saleremark&fileName=z_lvr_buildcase.xls 失敗 4/4: HTTP Error 404: 
+  [house] 預售備查 連江縣:沒有資料 b''
+  [house] 預售備查:臺北市629 臺中市1580 基隆市34 臺南市995 高雄市653 新北市832 宜蘭縣599 桃園市1231 嘉義市141 新竹縣489 苗栗縣533 南投縣182 彰化縣658 新竹市261 雲林縣403 嘉義縣233 屏東縣250 花蓮縣193 臺東縣122 金門縣43 澎湖縣15;沒寫戶數 0 案
   [house] 房仲月報 173 列,末 3 列:[['更新日期︰', '11/30/2020'], ['#表', 'Sheet2'], ['#表', 'Sheet3']]
   [house] 全聯會:144 個月(2014-12 ~ 2026-11)
   [house] 全聯會:這次讀到 1 個月,共 144 個月
