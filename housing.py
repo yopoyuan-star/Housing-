@@ -366,6 +366,104 @@ def _old_price(cities):
     return qs, {c: [v.get(q) for q in qs] for c, v in h.items() if v}
 
 
+def _bt_stat(a):
+    """[報酬] → 筆數、平均、勝率、賺賠比(平均賺 ÷ 平均賠)、最差一成、虧損筆數"""
+    a = sorted(a)
+    n = len(a)
+    if not n:
+        return None
+    w, l = [x for x in a if x > 0], [x for x in a if x < 0]
+    k = (n - 1) * .1
+    lo = int(k)
+    p10 = a[lo] + (a[min(lo + 1, n - 1)] - a[lo]) * (k - lo)
+    pr = None if not l else (sum(w) / len(w) if w else 0) / abs(sum(l) / len(l))
+    return dict(n=n, avg=sum(a) / n * 100, win=len(w) / n * 100, pr=pr, p10=p10 * 100, nl=len(l))
+
+
+def _rate_bt(RQ):
+    """回測:某季房貸利率比一年前低 0.05 以上(亮燈)→ 下一季進場,看之後 4 / 8 季中古屋單價中位數漲跌。
+    每季中古屋成交中位數 < 150 筆的縣市不納入。回傳 [(縣市, 季, 亮燈, {4:報酬, 8:報酬})]"""
+    p = os.path.join(D, "house_dist_raw.json")
+    if not os.path.exists(p):
+        return []
+    raw = json.load(open(p, encoding="utf-8"))
+    out = []
+    for c, dd in raw.items():
+        t = {}
+        for k, v in dd.get("_全", {}).items():
+            if len(v) >= 5:
+                t[(int(k.split("S")[0]) + 1911) * 4 + int(k[-1]) - 1] = v
+        if not t or _median([v[4] for v in t.values()]) < 150:
+            continue
+        for i in sorted(t):
+            q = f"{i // 4}Q{i % 4 + 1}"
+            r = RQ.get(q)
+            if not r or r[1] is None or not t.get(i + 1) or not t[i + 1][3]:
+                continue
+            f = {h: t[i + 1 + h][3] / t[i + 1][3] - 1 for h in (4, 8) if t.get(i + 1 + h) and t[i + 1 + h][3]}
+            if f:
+                out.append((c, q, r[1] <= RATE_LOW, f))
+    return out
+
+
+def _bt_html(bt):
+    """回測卡片 HTML 與燈號用的摘要"""
+    if not bt:
+        return "", ""
+
+    def pr(x):
+        return "無虧損" if x["pr"] is None else f"{x['pr']:.2f}" if x["pr"] < 20 else "&gt;20"
+
+    def tds(a, seg=True):
+        x = _bt_stat(a)
+        return "<td>0</td>" + "<td>—</td>" * 4 if not x else (
+            f"<td data-v={x['n']}>{x['n']}</td>{_td(x['avg'])}<td data-v={x['win']:.2f}>{x['win']:.0f}%</td>"
+            f"<td data-v={999 if x['pr'] is None else round(x['pr'], 3)}><b>{pr(x)}</b></td>{_td(x['p10'])}")
+
+    def brief(a):
+        x = _bt_stat(a)
+        return "<td>—</td>" if not x else f"<td>{x['avg']:+.1f}%・{x['win']:.0f}%・{pr(x)}</td>"
+    head = ["狀態", "筆數", "平均", "勝率", "賺賠比", "最差一成", "前段 ~2018<br>平均・勝率・賺賠比", "後段 2019~<br>平均・勝率・賺賠比"]
+    grp = [("🔴 利率比一年前低", lambda r: r[2]), ("沒有比一年前低", lambda r: not r[2]), ("全部(對照)", lambda r: True)]
+    big = ""
+    for h, nm in ((4, "1 年"), (8, "2 年")):
+        rows = "".join(f"<tr{' class=hl' if i == 0 else ''}><td>{g}</td>{tds([r[3][h] for r in bt if f(r) and h in r[3]])}"
+                       + brief([r[3][h] for r in bt if f(r) and h in r[3] and int(r[1][:4]) <= 2018])
+                       + brief([r[3][h] for r in bt if f(r) and h in r[3] and int(r[1][:4]) >= 2019]) + "</tr>" for i, (g, f) in enumerate(grp))
+        big += f"<div class=bh>買進後持有 {nm} <small style='font-weight:400;color:#888'>往右滑看前後段</small></div><div class=w><table class=bt><tr>{''.join(f'<th>{x}</th>' for x in head)}</tr>{rows}</table></div>"
+    # 亮燈期間(連續的季合成一段)
+    qs = sorted({r[1] for r in bt if r[2]})
+    ep = []
+    for q in qs:
+        i = int(q[:4]) * 4 + int(q[-1])
+        if ep and i == ep[-1][2] + 1:
+            ep[-1][1:] = [q, i]
+        else:
+            ep.append([q, q, i])
+    er = ""
+    for a, b, _ in ep:
+        m = [r for r in bt if a <= r[1] <= b]
+        er += f"<tr><td>{a}~{b}</td>{tds([r[3][4] for r in m if 4 in r[3]])}</tr>"
+    cr = "".join(f"<tr><td>{c}</td>{tds(x)}{_td(y['avg'])}<td data-v={y['win']:.2f}>{y['win']:.0f}%</td></tr>" for c in CNTY
+                 if (x := [r[3][4] for r in bt if r[0] == c and r[2] and 4 in r[3]]) and (y := _bt_stat([r[3][4] for r in bt if r[0] == c and 4 in r[3]])))
+    nc = len({r[0] for r in bt})
+    z = _bt_stat([r[3][4] for r in bt if r[2] and 4 in r[3]])
+    zs = "" if not z else f"<small>持有 1 年:勝率 {z['win']:.0f}%・賺賠比 {pr(z)}・平均 {z['avg']:+.1f}%・{z['n']} 筆</small>"
+    card = f"""<details class="cd rb" id=rbt><summary><b>🧪 回測:房貸利率比一年前低,之後房價怎麼走</b>{zs}</summary>
+{big}
+<div class=bh>亮燈其實只有 {len(ep)} 段期間(持有 1 年)</div><div class=w><table class=bt><tr>{''.join(f'<th>{x}</th>' for x in ['期間'] + head[1:6])}</tr>{er}</table></div>
+<div class=nt><b>怎麼看:</b>先跟「全部(對照)」比,這段時間房價大多在漲,隨便哪季買勝率也很高。亮燈筆數多,是因為同一季 {nc} 個縣市各算一筆;真正獨立的只有上面 {len(ep)} 段,樣本少,當環境參考就好,不要單獨當買點。</div>
+<details class=sub><summary>各縣市亮燈後 1 年(按表頭排序)</summary><div class=w><table class=st>{_th(['縣市', '筆數', '平均', '勝率', '賺賠比', '最差一成', '全部平均', '全部勝率'])}{cr}</table></div></details>
+<details class=sub><summary>算法</summary><div class=nt>亮燈:該季五大銀行新承做房貸平均利率,比一年前同季低 {abs(RATE_LOW):.2f} 個百分點以上。亮燈後下一季進場(實價登錄約晚一個月公布),看持有 4 季、8 季後的中古屋單價中位數(屋齡 3 年以上)。
+資料 {min(r[1] for r in bt)}~{max(r[1] for r in bt)},{nc} 縣市;成交太少的縣市不納入。賺賠比 = 平均賺 ÷ 平均賠;「&gt;20」是虧損只有一兩筆,數字會失真。未扣交易稅費、房貸利息,也沒算租金。每次更新會自動重算。</div></details>
+<div class=nt>以上是歷史統計/回測,不是投資建議。</div></details>
+"""
+    x, y = _bt_stat([r[3][4] for r in bt if r[2] and 4 in r[3]]), _bt_stat([r[3][4] for r in bt if 4 in r[3]])
+    t = lambda z: f"{z['n']} 筆,平均 {z['avg']:+.1f}%、勝率 {z['win']:.0f}%、賺賠比 {pr(z)}、最差一成 {z['p10']:+.1f}%"
+    summ = "" if not x else f"<div class=als>過去亮燈後持有 1 年:{t(x)};對照組:{t(y)}。只有 {len(ep)} 段期間,樣本少。<a href=#rbt>看回測表 ↓</a></div>"
+    return card, summ
+
+
 def _dist_summary():
     p = os.path.join(D, "house_dist_raw.json")
     if not os.path.exists(p):
@@ -484,6 +582,7 @@ def render(out="docs/house.html"):
     low = dr3 is not None and dr3 <= RATE_LOW
     r_tag = ("<span class=rlow>🔔 比一年前低</span>" if low else "") + (
         "" if dr3 is None else f"<small>近 3 個月平均比一年前{'低' if dr3 < 0 else '高'} {abs(dr3):.2f} 個百分點</small>")
+    bt_card, bt_sum = _bt_html(_rate_bt(RQ))
     # --- 最上方燈號:近 3 個月平均比一年前低 0.05 個百分點以上 → 紅燈 + 該做的事;連續幾個月用同一條件往回數
     def _d3(i):
         w = rate[i - 2:i + 1]
@@ -499,8 +598,7 @@ def render(out="docs/house.html"):
 <li><b>已有房貸的</b>:拿新利率跟原銀行談降息,或比較轉貸(記得算違約金和手續費)</li>
 <li><b>出價前先試算</b>:利率再升 1 個百分點,月付金還付得起才買</li>
 <li><b>不要追價</b>:燈亮代表環境轉好,不代表每個地區都會漲,先看該縣市的量和價</li></ol>
-<details class=sub><summary>過去亮燈後的結果</summary><div class=nt>2012 年以來 19 縣市中古屋單價,亮燈後 4 季:209 筆,平均 +6.5%、勝率 90%、賺賠比 4.41、最差一成 +0.1%(前段 2013~18 平均 +4.1%、後段 2019~26 平均 +10.6%)。
-對照組不管有沒有亮燈:969 筆,平均 +6.1%、勝率 85%、賺賠比 2.45、最差一成 −1.1%。<b>其實只有兩段降息期(2015 Q4~2017 Q2、2020 Q2~2021 Q1),樣本少,只能當參考。</b>未扣交易稅費。歷史統計,不是投資建議。</div></details></div>"""
+{bt_sum}</div>"""
     elif dr3 is not None:
         alert = (f"<div class=alo><span class=dot></span>房貸利率燈號:未亮。近 3 個月平均比一年前{'低' if dr3 < 0 else '高'} {abs(dr3):.2f} 個百分點,"
                  f"要低 {abs(RATE_LOW):.2f} 以上才亮紅燈</div>")
@@ -532,6 +630,8 @@ td:first-child,th:first-child{{text-align:left}}th{{background:#f3eefb;position:
 @keyframes bl{{50%{{opacity:.25}}}}@media(prefers-reduced-motion:reduce){{.alh .dot{{animation:none}}}}
 .als{{font-size:13px;padding:8px 14px 0;color:#8a1010}}.al ol{{margin:8px 14px 0;padding-left:22px;font-size:14px;line-height:1.65}}.al li{{margin-bottom:3px}}.al details.sub{{margin:8px 14px 0}}
 .alo{{background:#eef0f3;color:#555;font-size:12.5px;padding:7px 12px;line-height:1.5}}.alo .dot{{display:inline-block;width:10px;height:10px;border-radius:50%;background:#aab0b8;margin-right:7px}}
+.rb>summary{{cursor:pointer;list-style:none;position:relative;padding-right:52px;font-size:15px}}.rb>summary::-webkit-details-marker{{display:none}}.rb>summary small{{display:block;font-size:12.5px;color:#666;margin-top:3px}}.rb>summary:after{{content:'展開 ▼';position:absolute;right:0;top:2px;font-size:12.5px;color:#5a32a3}}.rb[open]>summary:after{{content:'收起 ▲'}}
+.bh{{font-size:13.5px;font-weight:700;margin:10px 0 4px;color:#5a32a3}}.bt th{{vertical-align:bottom;line-height:1.35}}.bt td:first-child,.bt th:first-child{{position:sticky;left:0;background:#fff;z-index:1}}.bt th:first-child{{background:#f3eefb}}@media(max-width:600px){{.bt td,.bt th{{padding:5px 4px;font-size:12px}}}}.bt tr.hl td{{background:#fff0f0;font-weight:700}}
 .rlow{{display:inline-block;background:#e60000;color:#fff;font-weight:700;font-size:12.5px;border-radius:8px;padding:2px 8px;margin:2px 0}}.k>div.lowk{{border:2px solid #e60000}}.k div>small{{display:block}}
 details.sub{{margin-top:8px}}details.sub summary{{cursor:pointer;font-size:13px;color:#5a32a3}}
 </style></head><body>
@@ -554,7 +654,7 @@ details.sub{{margin-top:8px}}details.sub summary{{cursor:pointer;font-size:13px;
 <div class=w><table class=st id=ht>{_th(["地區", "最新指數", "季增", "年增", "距高點", "高點", "2020Q1 以來"])}{hp_tbl}</table></div>
 <div class=nt>住宅價格指數是內政部用實價登錄算的「同品質房子」價格變化,看的是中古屋與新成屋,不含預售。按表頭可以排序。</div></div>
 
-<div class=cd><h3>📊 成交量:全國每月建物買賣移轉棟數(柱)與近 12 個月合計(線)</h3>
+{bt_card}<div class=cd><h3>📊 成交量:全國每月建物買賣移轉棟數(柱)與近 12 個月合計(線)</h3>
 <div class=rd id=vr>手指/滑鼠移到圖上看數字</div><svg id=vs viewBox="0 0 760 280"></svg>
 <div class=nt>近 12 個月合計可以去掉季節性(2 月過年、12 月趕交屋)。2024 年 9 月起第七波信用管制,12 個月合計從約 35 萬棟掉到 26 萬棟上下。</div></div>
 
@@ -638,6 +738,7 @@ function showDist(c,tr){{const dp=document.getElementById("dp");document.querySe
  dp.innerHTML=h;sortable(document.getElementById("dt"));dp.scrollIntoView({{behavior:"smooth",block:"nearest"}})}}
 document.querySelectorAll("#ct tr").forEach((tr,i)=>{{if(!i)return;const td=tr.children[0];td.onclick=()=>showDist(td.textContent.trim(),tr)}});
 document.querySelectorAll("table.st").forEach(sortable);
+document.querySelectorAll("a[href='#rbt']").forEach(a=>a.addEventListener("click",()=>{{document.getElementById("rbt").open=true}}));
 </script></body></html>"""
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, "w", encoding="utf-8").write(page)
