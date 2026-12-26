@@ -17,12 +17,21 @@ CNTY = ["臺北市", "新北市", "桃園市", "臺中市", "臺南市", "高雄
 
 
 # ---------------------------------------------------------------- 抓資料(只在 GitHub Actions 上跑過才知道格式對不對)
+LOG = []
+
+
+def say(*a):
+    t = " ".join(str(x) for x in a)
+    LOG.append(t)
+    print(t, flush=True)
+
+
 def _get(url, n=3):
     for i in range(n):
         try:
             return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
         except Exception as e:
-            print(f"  [house] {url} 失敗 {i + 1}/{n}: {e}")
+            say(f"  [house] {url} 失敗 {i + 1}/{n}: {e}")
             time.sleep(5)
     return None
 
@@ -35,12 +44,17 @@ def _dataset(ds):
     try:
         dist = json.loads(b)["result"]["distribution"]
     except Exception as e:
-        print(f"  [house] 資料集 {ds} 格式不明: {e} {b[:300]!r}")
+        say(f"  [house] 資料集 {ds} 格式不明: {e} {b[:300]!r}")
         return []
     out = []
     for k, d in enumerate(dist):
         fmt, url = (d.get("resourceFormat") or "").upper(), d.get("resourceDownloadUrl") or ""
-        print(f"  [house] {ds} 資源 {k}: {fmt} {d.get('resourceDescription', '')[:40]} {url}")
+        say(f"  [house] {ds} 資源 {k}: {fmt} {d.get('resourceDescription', '')[:40]} {url}")
+        if fmt not in ("CSV", "JSON") and url and k < 3:
+            c = _get(url, 1)
+            if c:
+                os.makedirs(RAW, exist_ok=True)
+                open(os.path.join(RAW, f"{ds}_{k}.{(fmt or 'bin').lower()[:5]}"), "wb").write(c[:300000])
         if fmt in ("CSV", "JSON") and url:
             c = _get(url)
             if c:
@@ -87,12 +101,27 @@ def fetch_volume():
         if not rs:
             continue
         keys = list(rs[0].keys())
-        print(f"  [house] 13898 欄位: {keys}")
+        say(f"  [house] 13898 欄位: {keys}")
+        k0 = keys[0]
+        if "/" in str(rs[0][k0]):                       # 格式:"109年 10月/ 新北市/ 買賣", 棟數_棟
+            kn = next((k for k in keys if "棟" in k), keys[1])
+            for r in rs:
+                parts = [x.strip() for x in str(r[k0]).split("/")]
+                if len(parts) == 3 and parts[2] == "買賣" and "~" not in parts[0]:
+                    ym, a, n = _ym(parts[0]), parts[1].replace("台", "臺"), _num(r[kn])
+                    if ym and n is not None and a in CNTY:
+                        got.setdefault(ym, {})[a] = n
+            if got:
+                say(f"  [house] 13898 期間 {min(got)} ~ {max(got)}")
+                if max(got) < f"{datetime.now(TW).year - 1}-01":
+                    say("  [house] 13898 資料太舊(政府停更),不採用")
+                    return
+            continue
         kd = next((k for k in keys if any(w in k for w in ("年月", "期間", "統計期", "日期", "年別"))), None)
         ka = next((k for k in keys if any(w in k for w in ("區域", "縣市", "地區"))), None)
         kb = next((k for k in keys if "棟" in k and "買賣" in k), None) or next((k for k in keys if "建物" in k and "棟" in k), None)
         if not (kd and ka and kb):
-            print("  [house] 13898 對不到欄位,原始檔已存到 data/house_raw/,請把這段 log 貼給 Claude")
+            say("  [house] 13898 對不到欄位,原始檔已存到 data/house_raw/,請把這段 log 貼給 Claude")
             continue
         for r in rs:
             ym, a, n = _ym(r[kd]), str(r[ka]).replace("台", "臺").strip(), _num(r[kb])
@@ -118,7 +147,7 @@ def fetch_volume():
             add += 1
     with open(os.path.join(D, "house_vol.csv"), "w") as f:
         f.write("ym,全國\n" + "".join(f"{k},{nat[k]}\n" for k in sorted(nat)))
-    print(f"  [house] 各縣市移轉 {len(got)} 個月,全國新增 {add} 個月")
+    say(f"  [house] 各縣市移轉 {len(got)} 個月,全國新增 {add} 個月")
 
 
 def fetch_rate():
@@ -128,11 +157,11 @@ def fetch_rate():
         if not rs:
             continue
         keys = list(rs[0].keys())
-        print(f"  [house] 6551 欄位: {keys}")
+        say(f"  [house] 6551 欄位: {keys}")
         kd = next((k for k in keys if any(w in k for w in ("期間", "年月", "日期", "Period"))), keys[0])
         kr = next((k for k in keys if "購屋" in k and "利率" in k), None)
         if not kr:
-            print("  [house] 6551 找不到「購屋貸款利率」欄,請把這段 log 貼給 Claude")
+            say("  [house] 6551 找不到「購屋貸款利率」欄,請把這段 log 貼給 Claude")
             continue
         old = {r["ym"]: r["房貸利率"] for r in csv.DictReader(open(os.path.join(D, "house_rate.csv")))}
         n0 = len(old)
@@ -142,7 +171,7 @@ def fetch_rate():
                 old[ym] = f"{v:.3f}"
         with open(os.path.join(D, "house_rate.csv"), "w") as f:
             f.write("ym,房貸利率\n" + "".join(f"{k},{old[k]}\n" for k in sorted(old)))
-        print(f"  [house] 房貸利率 {len(old)} 個月(新增 {len(old) - n0})")
+        say(f"  [house] 房貸利率 {len(old)} 個月(新增 {len(old) - n0})")
         return
 
 
@@ -178,17 +207,17 @@ def fetch_dist(n_season=9):
     import zipfile
     p = os.path.join(D, "house_dist_raw.json")
     old = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
-    have = {s for c in old.values() for d in c.values() for s in d}
+    have = {s for c in old.values() for s in c.get("_全", {})}      # 有縣市合計的季才算抓過
     for sn in _seasons(n_season):
         if sn in have and sn not in _seasons(2):          # 舊季已抓過就跳過(最近兩季每次重抓,資料會補登)
             continue
         b = _get(f"https://plvr.land.moi.gov.tw/DownloadSeason?season={sn}&type=zip&fileName=lvr_landcsv.zip", 2)
         if not b or not b.startswith(b"PK"):
-            print(f"  [house] 實價登錄 {sn} 下載不到(可能還沒公布)" + ("" if not b else f" {b[:120]!r}"))
+            say(f"  [house] 實價登錄 {sn} 下載不到(可能還沒公布)" + ("" if not b else f" {b[:120]!r}"))
             continue
         z = zipfile.ZipFile(io.BytesIO(b))
         names = z.namelist()
-        print(f"  [house] 實價登錄 {sn}:{len(names)} 個檔,例 {names[:4]}")
+        say(f"  [house] 實價登錄 {sn}:{len(names)} 個檔,例 {names[:4]}")
         acc = {}
         for nm in names:
             base = os.path.basename(nm).lower()
@@ -203,7 +232,7 @@ def fetch_dist(n_season=9):
             if not rs:
                 continue
             if sn == _seasons(1)[0] and cty == "臺北市" and kind == 0:
-                print(f"  [house] 欄位: {list(rs[0].keys())[:12]}")
+                say(f"  [house] 欄位: {list(rs[0].keys())[:12]}")
             for r in rs[1:] if rs and str(list(rs[0].values())[0]).startswith("The") else rs:
                 dist = (r.get("鄉鎮市區") or "").strip()
                 tgt = r.get("交易標的") or ""
@@ -212,7 +241,12 @@ def fetch_dist(n_season=9):
                     continue
                 if use and "住" not in use:
                     continue
-                cell = acc.setdefault(cty, {}).setdefault(dist, [0, [], 0])
+                tot = acc.setdefault(cty, {}).setdefault("_全", [0, [], 0])
+                cell = acc[cty].setdefault(dist, [0, [], 0])
+                if kind == 2:
+                    tot[2] += 1
+                else:
+                    tot[0] += 1
                 if kind == 2:
                     cell[2] += 1
                     continue
@@ -220,11 +254,12 @@ def fetch_dist(n_season=9):
                 u = _num(r.get("單價元平方公尺"))
                 if u and u > 0:
                     cell[1].append(u * PING / 1e4)
+                    tot[1].append(u * PING / 1e4)
         for cty, dd in acc.items():
             for dist, (n, us, ps) in dd.items():
                 md = _median(us)
                 old.setdefault(cty, {}).setdefault(dist, {})[sn] = [n, None if md is None else round(md, 2), ps]
-        print(f"  [house] 實價登錄 {sn}:{sum(len(v) for v in acc.values())} 個鄉鎮市區")
+        say(f"  [house] 實價登錄 {sn}:{sum(len(v) for v in acc.values())} 個鄉鎮市區")
     if old:
         json.dump(old, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
@@ -234,7 +269,9 @@ def fetch():
         try:
             f()
         except Exception as e:
-            print(f"  [house] {f.__name__} 失敗(不影響網頁): {e!r}")
+            say(f"  [house] {f.__name__} 失敗(不影響網頁): {e!r}")
+    os.makedirs(D, exist_ok=True)
+    open(os.path.join(D, "house_log.txt"), "w", encoding="utf-8").write(datetime.now(TW).strftime("%Y-%m-%d %H:%M\n") + "\n".join(LOG) + "\n")
 
 
 # ---------------------------------------------------------------- 網頁
@@ -266,24 +303,36 @@ def _th(cols):
 def _dist_summary():
     p = os.path.join(D, "house_dist_raw.json")
     if not os.path.exists(p):
-        return None, {}
+        return None, {}, {}
     raw = json.load(open(p, encoding="utf-8"))
     ss = sorted({s for c in raw.values() for d in c.values() for s in d}, key=lambda x: (int(x.split("S")[0]), x[-1]))
     if not ss:
-        return None, {}
+        return None, {}, {}
     L = ss[-1]
     y, q = int(L.split("S")[0]), int(L[-1])
     P = f"{y if q > 1 else y - 1}S{q - 1 if q > 1 else 4}"
     Y = f"{y - 1}S{q}"
-    out = {}
+    out, cty_rows = {}, {}
     for cty, dd in raw.items():
         rows = []
+        tot = dd.get("_全")
+        if not tot:                                  # 舊快取沒有縣市合計 → 筆數用各區加總(單價中位數無法加總,留空)
+            tot = {}
+            for dist, sv in dd.items():
+                for sn, v in sv.items():
+                    t = tot.setdefault(sn, [0, None, 0])
+                    t[0] += v[0] or 0
+                    t[2] += v[2] or 0
+        a, b, c = tot.get(L, [None] * 3), tot.get(P, [None] * 3), tot.get(Y, [None] * 3)
+        cty_rows[cty] = [a[0], _pct(a[0], b[0]), _pct(a[0], c[0]), a[1], _pct(a[1], c[1]), a[2], _pct(a[2], c[2])]
         for dist, sv in dd.items():
+            if dist == "_全":
+                continue
             a, b, c = sv.get(L, [None] * 3), sv.get(P, [None] * 3), sv.get(Y, [None] * 3)
             rows.append([dist, a[0], _pct(a[0], b[0]), _pct(a[0], c[0]), a[1], _pct(a[1], c[1]), a[2], _pct(a[2], c[2])])
         rows.sort(key=lambda r: -(r[1] or 0))
         out[cty] = [[x if not isinstance(x, float) else round(x, 2) for x in r] for r in rows]
-    return f"{y + 1911} Q{q}", out
+    return f"{y + 1911} Q{q}", out, cty_rows
 
 
 def render(out="docs/house.html"):
@@ -316,8 +365,20 @@ def render(out="docs/house.html"):
     hp_tbl = "".join(f"<tr><td>{c}</td><td data-v={v}>{v:.1f}</td>{_td(q)}{_td(yy)}{_td(dd)}<td>{pk}</td>{_td(g)}</tr>"
                      for c, v, q, yy, dd, pk, g in hp)
 
-    # --- 各縣市移轉表:自動資料有就用,沒有用快照
-    if cv and len(cv) >= 13:
+    # --- 各縣市表:實價登錄(自動) + 移轉年增(快照);每月移轉自動資料有就用
+    dq, DIST, CR = _dist_summary()
+    yoy = dict((c, v) for c, v in snap["cnty_yoy"]["rows"])
+    if CR and not (cv and len(cv) >= 13):
+        def _n(v, d=0):
+            return f"<td data-v='{'' if v is None else v}'>{'—' if v is None else (f'{v:,.{d}f}' if d else f'{int(v):,}')}</td>"
+        rows = "".join(f"<tr><td>{c}</td>{_n(r[0])}{_td(r[1])}{_td(r[2])}{_n(r[3], 1)}{_td(r[4])}{_n(r[5])}{_td(r[6])}{_td(yoy.get(c))}</tr>"
+                       for c in CNTY if (r := CR.get(c)))
+        cn_title = f"各縣市住宅買賣 {dq}(實價登錄,自動更新)"
+        cn_tbl = _th(["縣市", "成屋筆數", "季增", "年增", "單價中位(萬/坪)", "單價年增", "預售筆數", "預售年增", f"移轉棟數年增({snap['cnty_yoy']['期間']})"]) + rows
+        sx = snap["six"]
+        cn_note = (f"<div class=nt>成屋、預售筆數與單價來自內政部實價登錄(住宅用途、有建物的買賣,單價含車位攤算);"
+                   f"最後一欄是內政部建物買賣移轉棟數的累計年增(手動快照)。實價登錄是申報資料,最近一季之後還會補登,筆數會再增加一些。</div>")
+    elif cv and len(cv) >= 13:
         L = cv[-1]
         ly, lmm = int(L["ym"][:4]), int(L["ym"][5:])
         P = {r["ym"]: r for r in cv}
@@ -344,7 +405,6 @@ def render(out="docs/house.html"):
                    + f"</table></div><div class=nt>六都合計 {sx['total'][0]:,} 棟,月增 {sx['total'][1]:+.1f}%、年增 {sx['total'][2]:+.1f}%。</div></details>"
                    + f"<div class=nt>來源:{cy['來源']}。各縣市每月棟數、月增會在自動抓取成功後換成完整表格。</div>")
 
-    dq, DIST = _dist_summary()
     ca = snap["cathay"]
     ca_tbl = _th(["地區", "萬/坪", "季增", "年增"]) + "".join(f"<tr><td>{c}</td><td data-v={p}>{p:.2f}</td>{_td(q, 2)}{_td(yy, 2)}</tr>" for c, p, q, yy in ca["rows"])
     p5, bk = snap["presale591"], snap["broker"]
@@ -474,7 +534,7 @@ document.querySelectorAll("table.st").forEach(sortable);
     idx = os.path.join(os.path.dirname(out), "index.html")          # 網址只打到資料夾時自動轉到 house.html
     if not os.path.exists(idx):
         open(idx, "w").write('<meta http-equiv="refresh" content="0; url=house.html">')
-    print(f"  [house] 寫出 {out}")
+    say(f"  [house] 寫出 {out}")
 
 
 if __name__ == "__main__":
