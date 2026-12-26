@@ -907,6 +907,54 @@ def _stab(S):
     return dict(now=v, lo=lo, low=low, run=run, ok=fired and run > 0, since=ev[-1] if fired and ev else None, ev=ev)
 
 
+def _nat_note():
+    n = _nat_price()[3]
+    qn = lambda q: f"{q // 4} Q{q % 4 + 1}"
+    d = "" if n["dv"] is None else f"實價登錄中古屋 {qn(n['dq'])} 年{'增' if n['dv'] >= 0 else '減'} {abs(n['dv']):.1f}%" + (",已經先轉正。" if n["dv"] >= 0 > n["v"] else "。")
+    if n["st"] == "n":
+        return f"<div class='pst n'><b>房價:沒有明顯下跌</b> 官方指數 {qn(n['q'])} 年增 {n['v']:+.1f}%。{d}</div>"
+    t = {"r": "🔴 房價在跌", "o": "🟠 房價觀察中", "g": "🟢 房價止穩"}[n["st"]]
+    e = f"官方指數年跌最深 {n['lo']:.1f}%({qn(n['lq'])}),最新 {n['v']:+.1f}%({qn(n['q'])})"
+    e += "。" if n["st"] == "g" else f",縮小 {round(n['v'], 1) - round(n['lo'], 1):.1f} 個百分點,滿 2 個百分點才算止穩。"
+    return f"<div class='pst {n['st']}'><b>{t}</b> {e}{d}</div>"
+
+
+def _nat_price():
+    """全國房價年增:官方 = 信義指數(每年第 4 季,~2020)接內政部住宅價格指數(每季,2021~);成交 = 實價登錄中古屋單價,各縣市依筆數加權。
+    標示:r 在跌(年跌 ≥2%)/ o 觀察(連兩季沒再破底)/ g 止穩(比最深縮小 ≥2 個百分點或轉正)。回傳 (官方, 成交, {季: 代碼}, 現況)"""
+    off = {y * 4 + 3: _pct(SINYI[y], SINYI[y - 1]) for y in SINYI if y - 1 in SINYI and y <= 2020}
+    H = {int(r["q"][:4]) * 4 + int(r["q"][-1]) - 1: _num(r["全國"]) for r in _load("house_hpi.csv")}
+    off.update({q: _pct(v, H[q - 4]) for q, v in H.items() if q - 4 in H and q >= 2021 * 4})
+    W, p = {}, os.path.join(D, "house_dist_raw.json")
+    if os.path.exists(p):
+        for dd in json.load(open(p, encoding="utf-8")).values():
+            a = {(int(k.split("S")[0]) + 1911) * 4 + int(k[-1]) - 1: v for k, v in dd.get("_全", {}).items() if len(v) >= 5 and v[3] and v[4] >= 30}
+            for q in a:
+                if q - 4 in a:
+                    W.setdefault(q, []).append((_pct(a[q][3], a[q - 4][3]), min(a[q][4], a[q - 4][4])))
+    deal = {q: sum(x * n for x, n in v) / sum(n for _, n in v) for q, v in W.items() if len(v) >= 10}
+    mk, lo, lq, st, hold = {}, 0, None, "n", 0
+    for q in sorted(off):
+        v = off[q]
+        if st in "ro":
+            if v < lo:
+                lo, lq, hold = v, q, 0
+                if st == "o":
+                    st = mk[q] = "r"
+            elif v >= lo + 2 or v >= 0:
+                st = mk[q] = "g"
+            else:
+                hold += 1
+                if hold >= 2 and st == "r":
+                    st = mk[q] = "o"
+        elif v <= -2 and (st == "n" or v < lo):
+            st = mk[q] = "r"
+            lo, lq, hold = v, q, 0
+        elif st == "g" and v >= 0:
+            st, lo = "n", 0
+    return off, deal, mk, dict(st=st, lo=lo, lq=lq, q=max(off), v=off[max(off)], dq=max(deal) if deal else None, dv=deal[max(deal)] if deal else None)
+
+
 def _broker_html():
     """房仲家數 × 房價:每季走勢、退會、燈號、縣市狀態、回測"""
     ms, U, tot = _union()
@@ -1022,13 +1070,13 @@ def _broker_html():
                           + "</tr>" for g, f in grp) + "</table></div>")
     zl = lambda n, f: "" if not (z := _bt_stat([r[6][4] for r in bt if f(r) and 4 in r[6]])) else f"<small>{n},持有 1 年:勝率 {z['win']:.0f}%・賺賠比 {pr(z)}・平均 {z['avg']:+.1f}%・{z['n']} 筆</small>"
     zs = zl("回穩", grp[2][1]) + zl("年增轉正", grp[4][1]) + zl("全部(對照)", grp[0][1])
-    card = f"""<div class=cd id=bkc><h3>🏢 房仲家數 × 房價</h3><div class=rd id=kr></div><svg id=ks viewBox="0 0 760 500"></svg>
-<div class=lg><span><i style="background:#5a32a3;height:3px;vertical-align:4px"></i>家數年增率</span><span><i style="background:#e67e22;height:3px;vertical-align:4px"></i>房價年漲跌</span><span><i style="background:#d9534f"></i><i style="background:#2e9e5b;margin-left:-3px"></i>家數季增/季減</span><span><i style="background:#8a94a6"></i>每季退會家數</span><span><i style="background:#e8e8ee"></i>年減期間</span><span style="color:#1e8449;font-weight:700">● 回穩</span><span style="color:#e60000;font-weight:700">● 年增轉正(確認)</span><span style="color:#ef7d00;font-weight:700">○ 季增轉正</span></div>
-<div class=nt><b>先綠後紅:</b>回穩(綠)是年減最深超過 5%、再縮小 2 個百分點以上;年增轉正(紅)比較慢,當確認。橘圈是季增第一次轉正。它們反映市場冷熱,<b>不是特別好的買點</b>(看下面回測)。季增有季節性,第 4 季退會通常最多。<br>
+    card = f"""<div class=cd id=bkc><h3>🏢 房仲家數 × 房價</h3>{_nat_note()}<div class=rd id=kr></div><svg id=ks viewBox="0 0 760 500"></svg>
+<div class=lg><span><i style="background:#5a32a3;height:3px;vertical-align:4px"></i>家數年增率</span><span><i style="background:#e67e22;height:3px;vertical-align:4px"></i>房價年漲跌(官方指數)</span><span><i style="height:0;border-top:2.5px dashed #f0a860;vertical-align:4px"></i>實價登錄中古屋</span><span><i style="background:#d9534f"></i><i style="background:#2e9e5b;margin-left:-3px"></i>家數季增/季減</span><span><i style="background:#8a94a6"></i>每季退會家數</span><span><i style="background:#e8e8ee"></i>年減期間</span><span style="color:#1e8449;font-weight:700">● 回穩</span><span style="color:#e60000;font-weight:700">● 年增轉正(確認)</span><span style="color:#ef7d00;font-weight:700">○ 季增轉正</span><span><b>方塊是房價:</b><b style="color:#d32f2f">■ 在跌</b>　<b style="color:#ef7d00">■ 觀察</b>　<b style="color:#1e8449">■ 止穩</b></span></div>
+<div class=nt><b>方塊看房價:</b>官方指數年跌超過 2% 標「在跌」,連兩季沒再破底標「觀察」,比最深縮小 2 個百分點以上或轉正才標「止穩」。官方指數 2020 年以前是信義指數(一年一點),之後是內政部指數(每季);虛線的實價登錄比較早反應,但受成交物件影響,只當參考。2008 年以來只有兩段明顯下跌,<b>樣本太少,不能當買賣訊號</b>。<br><b>圓點看房仲,先綠後紅:</b>回穩(綠)是年減最深超過 5%、再縮小 2 個百分點以上;年增轉正(紅)比較慢,當確認。橘圈是季增第一次轉正。它們反映市場冷熱,<b>不是特別好的買點</b>(看下面回測)。季增有季節性,第 4 季退會通常最多。<br>
 2020 Q3 以前是內政部經紀業備查家數,之後改用房仲全聯會會員家數;兩者重疊的 5 年,年增率走勢幾乎一樣(相關 0.99)。增減已排除中途才加入的嘉義縣、澎湖縣、金門縣。</div>
 {stl}
 <details class=sub><summary>各縣市最新家數、退會率({lab}){('・回穩:' + '、'.join(tc)) if tc else ''}</summary><div class=w><table class=st>{ct}</table></div><div class=nt>退會率 = 近一年退會家數 ÷ 一年前家數。退會不一定都是倒閉,也可能是合併或轉移,但這是最接近「收店」的數字。</div></details>
-<div class=nt>來源:房仲全聯會「各公會會員家數消長統計表」(每月,自動更新)、內政統計月報、信義房價指數(政大整理,每年第四季)。</div></div>
+<div class=nt>來源:房仲全聯會「各公會會員家數消長統計表」(每月,自動更新)、內政統計月報、信義房價指數(政大整理,每年第四季)、內政部住宅價格指數、實價登錄。</div></div>
 <details class="cd rb" id=bkt><summary><b>🧪 回測:房仲家數變化之後,房價怎麼走</b>{zs}</summary>{big}
 <div class=nt><b>怎麼看:</b>先跟「全部(對照)」比。回穩後很少賠,但 1 年漲得比平常少;季增轉正比平常差,年增轉正和平常差不多;退會越多的時候,之後房價漲得越慢。所以房仲家數適合看市場冷熱,不適合單獨當買點。<br>
 <b>算法:</b>回穩 = 年減最深 ≥ {ST_DEEP:.0f}%、縮小 {ST_BACK:.0f} 個百分點以上、連續 {ST_HOLD} 個月(過去約 2 成在 1 年內又惡化)。{len({c for c in base})} 縣市每季的公會會員家數,訊號出現後下一季進場,看屋齡 3 年以上中古屋單價中位數。轉正 = 連續 2 季以上是負的,之後第一次不是負的。家數不到 30 家、成交太少的縣市不納入。同一季很多縣市一起漲跌,實際獨立的樣本比筆數少。未扣交易稅費。<br>以上是歷史統計/回測,不是投資建議。</div></details>
@@ -1050,13 +1098,14 @@ def _broker_html():
             gs.add(q)
             lo = 0
     data = []
+    NP, ND, NM, _ns = _nat_price()
     rr = lambda v: None if v is None else round(v, 2)
     for q in range(2008 * 4, last // 3 + 1):
         y, k = q // 4, q % 4
         part = q > lq                                                           # 還沒結束的季:年增用最新月份,季增先不算
         z = yoy if part else Z.get(q)
-        data.append([lab if part else f"{y} Q{k + 1}", rr(z), None if part else rr(G.get(q)), rr(_pct(SINYI[y], SINYI[y - 1])) if k == 3 and y in SINYI and y - 1 in SINYI else None,
-                     B[q] if q <= mb else tot[last] if part else tot[qend(q)], OQ.get(q), 0 if part else int(first(G, q)), 0 if part else int(first(Z, q)), int((z or 0) < 0), int(part), int(q in gs)])
+        data.append([lab if part else f"{y} Q{k + 1}", rr(z), None if part else rr(G.get(q)), rr(NP.get(q)),
+                     B[q] if q <= mb else tot[last] if part else tot[qend(q)], OQ.get(q), 0 if part else int(first(G, q)), 0 if part else int(first(Z, q)), int((z or 0) < 0), int(part), int(q in gs), rr(ND.get(q)), NM.get(q)])
     global BK_TAG
     BK_TAG = {c: ('g', '房仲回穩') for c in good} | {c: ('o', '房仲觀察中') for c in watch}
     info = dict(ts=TS, good=good, watch=watch, worse=worse, lab=lab, last=last, ss=SS, mt=mt, key=key)
@@ -1655,7 +1704,7 @@ td:first-child,th:first-child{{text-align:left}}th{{background:#f3eefb;position:
 [data-go]{{cursor:pointer}}[data-go]:active{{opacity:.7}}[data-go]::after{{content:"看圖表 ↓";display:block;text-align:right;color:#5a32a3;font-weight:700;font-size:12.5px;margin-top:3px}}.al[data-go]::after{{padding:0 14px}}.fl{{animation:fl 1.6s}}@keyframes fl{{0%,60%{{box-shadow:0 0 0 4px #b79df0}}100%{{box-shadow:none}}}}.alo{{background:#eef0f3;color:#555;font-size:12.5px;padding:7px 12px;line-height:1.5}}.alo .dot{{display:inline-block;width:10px;height:10px;border-radius:50%;background:#aab0b8;margin-right:7px}}
 .rb>summary{{cursor:pointer;list-style:none;position:relative;padding-right:52px;font-size:15px}}.rb>summary::-webkit-details-marker{{display:none}}.rb>summary small{{display:block;font-size:12.5px;color:#666;margin-top:3px}}.rb>summary:after{{content:'展開 ▼';position:absolute;right:0;top:2px;font-size:12.5px;color:#5a32a3}}.rb[open]>summary:after{{content:'收起 ▲'}}
 .bh{{font-size:13.5px;font-weight:700;margin:10px 0 4px;color:#5a32a3}}.bt th{{vertical-align:bottom;line-height:1.35}}.bt td:first-child,.bt th:first-child{{position:sticky;left:0;background:#fff;z-index:1}}.bt th:first-child{{background:#f3eefb}}@media(max-width:600px){{.bt td,.bt th{{padding:5px 4px;font-size:12px}}}}.bt tr.ho td{{background:#fff4e5;font-weight:700}}.rorg{{color:#d06a00}}.rgrn{{color:#1e8449}}.bt tr.hg td{{background:#eaf6ee;font-weight:700}}.sl>div{{margin:7px 0;line-height:2}}.sl>div>b{{display:block;font-size:13px;line-height:1.5}}.sc{{display:inline-block;font-size:12.5px;line-height:1.5;border-radius:8px;padding:2px 8px;margin:0 6px 5px 0;border:1px solid}}.sc i{{font-style:normal;font-size:11px;opacity:.8;margin-left:4px}}.sc.g{{background:#eaf6ee;border-color:#8fcaa3;color:#176b39}}.sc.o{{background:#fff4e5;border-color:#f3c48b;color:#8a4a00}}.sc.r{{background:#fdeeee;border-color:#eeb4b4;color:#a61b1b}}.sc.n{{background:#f4f5f7;border-color:#dcdfe5;color:#555}}.sc small{{font-size:11px}}#stt td{{vertical-align:middle}}#stt td .sc{{margin:0}}#dt td .sc{{margin:0}}#dt td small{{color:#666;font-size:11.5px}}.cb small{{font-size:11.5px;opacity:.75}}#mbox{{border:1.5px solid #c9b8ec;border-radius:10px;padding:8px 10px;margin:4px 0 12px;background:#fcfaff}}#mbox h3{{margin:0 0 4px}}#mx{{float:right;font:inherit;font-size:13px;border:0;background:none;color:#5a32a3;padding:4px 0 4px 10px;cursor:pointer}}
-.tip{{font-size:13.5px;min-height:24px;line-height:24px;margin:4px 0;color:#444;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.pie [data-i]{{transition:opacity .12s;cursor:pointer}}.pie.h [data-i]{{opacity:.28}}.pie.h [data-i].s{{opacity:1}}.hb{{fill:transparent}}.hb.s{{fill:rgba(230,126,34,.16)}}.tt.s{{color:#c05e00;font-weight:700}}.tt{{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.tg{{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-top:8px}}.tg>div{{border:1px solid #e3dcf3;border-radius:10px;padding:7px 8px;background:#fcfaff}}.tg b{{display:block;font-size:13px;line-height:1.35}}.tg small{{color:#666;font-size:11.5px}}
+.tip{{font-size:13.5px;min-height:24px;line-height:24px;margin:4px 0;color:#444;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.pie [data-i]{{transition:opacity .12s;cursor:pointer}}.pie.h [data-i]{{opacity:.28}}.pie.h [data-i].s{{opacity:1}}.hb{{fill:transparent}}.hb.s{{fill:rgba(230,126,34,.16)}}.tt.s{{color:#c05e00;font-weight:700}}.tt{{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.pst{{border-radius:10px;padding:7px 11px;font-size:13px;line-height:1.6;margin:0 0 6px;border:1.5px solid}}.pst.r{{background:#fdecec;border-color:#e08a8a}}.pst.o{{background:#fff4e5;border-color:#ef9b3a}}.pst.g{{background:#e8f6ec;border-color:#57b277}}.pst.n{{background:#f3f3f7;border-color:#d5d5de}}.tg{{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-top:8px}}.tg>div{{border:1px solid #e3dcf3;border-radius:10px;padding:7px 8px;background:#fcfaff}}.tg b{{display:block;font-size:13px;line-height:1.35}}.tg small{{color:#666;font-size:11.5px}}
 .sc.ctg{{font-size:11px;padding:1px 6px;margin:3px 4px 0 0;border-radius:6px;line-height:1.5;font-weight:700;display:inline-block}}td.pn{{color:#5a32a3;cursor:pointer;font-weight:600}}td.pn u{{text-underline-offset:3px}}.tg1{{display:block;width:max-content;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 7px;margin-top:3px;line-height:1.55}}.tg1.m{{background:#e3f0ff;color:#0d4f9e;border:1px solid #9cc4f2}}.tg1.p{{background:#e8f6ec;color:#176b39;border:1px solid #a9d9b8}}.near1{{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}}.near1 div{{flex:1 1 150px;border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.45}}.near1 b{{display:block;font-size:19px}}.near1 .m{{background:#e3f0ff;color:#0d4f9e;border:2px solid #4d94e0}}.near1 .p{{background:#e8f6ec;color:#176b39;border:2px solid #57b277}}#pbk{{font:inherit;font-size:13px;border:1px solid #cdbdeb;background:#fff;color:#5a32a3;border-radius:8px;padding:5px 10px;cursor:pointer}}.sm{{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px;margin:6px 0 8px}}.sm div{{border:1px solid #e3dcf3;border-radius:9px;padding:5px 8px;background:#fcfaff}}.sm small{{display:block;color:#777;font-size:11.5px}}.sm b{{font-size:13.5px}}.sm2{{background:#f0f9f2;border:1px solid #b9dfc4;border-radius:9px;padding:7px 10px;font-size:13.5px;line-height:1.6;margin:6px 0}}.nw{{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}}.rdw{{flex:1 1 250px;max-width:340px;margin:0 auto}}.rdw:empty{{display:none}}.rt{{min-height:20px;text-align:center;font-size:13px;color:#c05e00;font-weight:700}}.rp{{cursor:pointer}}.rp.s circle{{fill:#ffe2bd;stroke:#ef7d00;stroke-width:2.5}}.nl{{flex:2 1 290px}}.nl h4{{margin:9px 0 2px;font-size:13.5px;color:#5a32a3}}.nl>div{{display:flex;gap:7px;align-items:baseline;padding:5px 3px;border-bottom:1px solid #f0eef6;font-size:13.5px}}.nl>div.s{{background:#fff4e5}}.nl i{{font-style:normal}}.nl span{{flex:1}}.nl small{{color:#777;font-size:11.5px}}.nl b{{white-space:nowrap}}.nl b.n5{{color:#1e8449}}.nl>div>small{{min-width:70px;text-align:right}}.gm{{margin:10px 0 6px;border:1px solid #e3dcf3;border-radius:10px;overflow:hidden;background:#eee}}.gm iframe{{display:block;width:100%;height:300px;border:0}}.gb{{display:block;text-align:center;background:#5a32a3;color:#fff!important;text-decoration:none;border-radius:10px;padding:10px;font-weight:700;font-size:14px}}td.pc{{color:#5a32a3;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-weight:700}}#pm{{position:fixed;inset:0;background:rgba(20,15,35,.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:12px}}#pm[hidden]{{display:none}}.pmb{{background:#fff;border-radius:14px;padding:12px;width:100%;max-width:820px;max-height:88vh;overflow:auto;position:relative;box-sizing:border-box;overscroll-behavior:contain}}#pmx{{position:sticky;top:0;float:right;z-index:3;font:inherit;font-size:16px;width:36px;height:36px;border:0;border-radius:50%;background:#f0ebfb;color:#5a32a3;cursor:pointer}}#pmc h3{{margin:4px 0 8px}}#pjt td:first-child,#pjt td:nth-child(2){{white-space:normal;text-align:left;min-width:84px}}#pjt th:nth-child(2){{text-align:left}}.pie{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0 10px}}.pie svg{{width:210px;flex:0 0 210px;margin:0 auto}}.pie .pl{{flex:1 1 260px;font-size:13px}}.pl div{{display:flex;gap:7px;align-items:baseline;padding:3px 0;border-bottom:1px solid #f0eef6}}.pl i{{flex:0 0 11px;height:11px;border-radius:3px}}.pl span{{flex:1}}.pl b{{min-width:46px;text-align:right}}.pl small{{color:#777;min-width:92px;text-align:right}}#stt td small{{color:#666;font-size:11.5px}}#stt tr.star td{{background:#f0f9f2}}#stt td:first-child{{font-weight:600;color:#5a32a3;cursor:pointer}}.cb{{font:inherit;font-size:13px;line-height:1.5;border:1px solid #cdbdeb;background:#fff;color:#5a32a3;border-radius:8px;padding:4px 10px;margin:0 6px 5px 0;cursor:pointer}}.cb.on{{background:#5a32a3;color:#fff;border-color:#5a32a3}}.ar{{font-size:11px;color:#888;margin:0 6px 0 2px}}.no{{font-size:12.5px;color:#999}}#ct td[data-tag]::after{{content:attr(data-tag);display:inline-block;margin-left:5px;font-size:10.5px;font-weight:700;border-radius:6px;padding:0 5px}}#ct td[data-tk=g]::after{{background:#1e8449;color:#fff}}#ct td[data-tk=o]::after{{background:#ffe3c2;color:#8a4a00}}.alg{{border-color:#ef7d00;background:#fffaf3}}.alg .alh{{background:#ef7d00}}.alg .als{{color:#8a4a00}}.stg{{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 0}}.al .stg{{margin:9px 14px 0}}.stg span{{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid #c9ced6;color:#8a909a;background:#fff}}.stg .on{{font-weight:700;color:#fff;border-color:transparent}}.stg .s1{{background:#6b7280}}.stg .s2{{background:#ef7d00}}.stg .s3{{background:#e60000}}
 .bt tr.hl td{{background:#fff0f0;font-weight:700}}
 td{{-webkit-tap-highlight-color:transparent}}tr.pk>td{{background:#fff3c4!important}}@media(hover:hover){{table tr:not(.pk):hover>td{{background:#faf6e6}}}}
@@ -1736,8 +1785,8 @@ function hover(svg,W,L,R,n,cb,rd){{const ln=el("line",{{y1:0,y2:9999,stroke:"#99
  svg.addEventListener("mousemove",mv);svg.addEventListener("touchmove",mv,{{passive:true}});svg.addEventListener("touchstart",mv,{{passive:true}})}}
 const MK={{g:["#1e8449","回穩"],o:["#ef7d00","待觀察"],r:["#d32f2f","在跌"]}};
 function mkT(a,i){{return (a||[]).filter(m=>m[0]==i).map(m=>" <b style='color:"+MK[m[1]][0]+"'>●"+MK[m[1]][1]+"</b>").join("")}}
-function mkL(g,x,y,z,W,ob){{const hw=z=="o"?19:14;let best=null;[[0,-9],[0,20],[-hw-8,4],[hw+8,4],[0,-22],[0,33],[-hw-8,-12],[-hw-8,20],[0,-36],[0,47],[-hw-22,-26],[-hw-22,34]].forEach(([a,b],k)=>{{const cx=Math.min(Math.max(x+a,hw+40),W-hw-2),cy=y+b,s=ob.filter(o=>Math.abs(o[0]-cx)<hw+3&&o[1]>cy-13&&o[1]<cy+5).length*3+k*.9+(cy<14||cy>g.viewBox.baseVal.height-24?50:0);if(!best||s<best[0])best=[s,cx,cy]}});
- for(let q=-hw;q<=hw;q+=6)ob.push([best[1]+q,best[2]-4],[best[1]+q,best[2]-4],[best[1]+q,best[2]-4]);const e=el("text",{{x:best[1],y:best[2],"font-size":11.5,"font-weight":700,fill:MK[z][0],"text-anchor":"middle",stroke:"#fff","stroke-width":2.5,"paint-order":"stroke","pointer-events":"none"}},g);e.textContent=MK[z][1]}}
+function mkL(g,x,y,z,W,ob,tt){{const hw=tt?tt.length*6:z=="o"?19:14;let best=null;[[0,-9],[0,20],[-hw-8,4],[hw+8,4],[0,-22],[0,33],[-hw-8,-12],[-hw-8,20],[0,-36],[0,47],[-hw-22,-26],[-hw-22,34]].forEach(([a,b],k)=>{{const cx=Math.min(Math.max(x+a,hw+40),W-hw-2),cy=y+b,s=ob.filter(o=>Math.abs(o[0]-cx)<hw+3&&o[1]>cy-13&&o[1]<cy+5).length*3+k*.9+(cy<14||cy>g.viewBox.baseVal.height-24?50:0);if(!best||s<best[0])best=[s,cx,cy]}});
+ for(let q=-hw;q<=hw;q+=6)ob.push([best[1]+q,best[2]-4],[best[1]+q,best[2]-4],[best[1]+q,best[2]-4]);const e=el("text",{{x:best[1],y:best[2],"font-size":11.5,"font-weight":700,fill:MK[z][0],"text-anchor":"middle",stroke:"#fff","stroke-width":2.5,"paint-order":"stroke","pointer-events":"none"}},g);e.textContent=tt||MK[z][1]}}
 function obs(A){{const o=[];A.forEach(p=>{{for(let i=1;i<p.length;i++){{const a=p[i-1],b=p[i];if(!a||!b)continue;for(let k=0;k<4;k++)o.push([a[0]+(b[0]-a[0])*k/4,a[1]+(b[1]-a[1])*k/4])}}if(p.length&&p[p.length-1])o.push(p[p.length-1])}});return o}}
 let MODE=D.oq.length?"o":"i";
 const NOTE={{o:"實價登錄屋齡 3 年以上中古屋的單價中位數(萬/坪,含車位攤算),每季。會受當季成交物件影響,短期跳動看趨勢就好。",i:"內政部住宅價格指數,同品質房子的價格變化,每季。"}};
@@ -1774,7 +1823,7 @@ document.querySelectorAll("#md span").forEach(b=>{{b.className=b.dataset.m==MODE
  const S=Object.fromEntries(s);hover(svg,W,L,R,n,i=>"<b>"+v[i][0].replace("-","/")+"</b> 當月 "+v[i][1].toLocaleString()+" 棟"+(S[i]?"　近 12 月合計 "+(S[i]/1e4).toFixed(1)+" 萬棟":""),document.getElementById("vr"))}})();
 (function(){{const svg=document.getElementById("ks");if(!svg)return;const rd=document.getElementById("kr"),b=D.bk,n=b.length,W=WW,m=WW<600,L=36,R=12,T=16,H1=m?200:230,T2=T+H1+28,H2=m?74:84,T3=T2+H2+28,H3=m?54:64,H=T3+H3+20;
  svg.setAttribute("viewBox","0 0 "+W+" "+H);const X=i=>L+i*(W-L-R)/(n-1),hw=(W-L-R)/(n-1)/2,PU="#5a32a3",OR="#e67e22";
- const all=[];b.forEach(r=>[r[1],r[3]].forEach(v=>v!=null&&all.push(v)));const lo=Math.floor(Math.min(...all)/5)*5,hi=Math.ceil(Math.max(...all)/5)*5,Y=v=>T+(hi-v)/(hi-lo)*H1;
+ const all=[];b.forEach(r=>[r[1],r[3],r[11]].forEach(v=>v!=null&&all.push(v)));const lo=Math.floor(Math.min(...all)/5)*5,hi=Math.ceil(Math.max(...all)/5)*5,Y=v=>T+(hi-v)/(hi-lo)*H1;
  const mx=Math.ceil(Math.max(...b.map(r=>Math.abs(r[2]||0)))),Y2=v=>T2+(mx-v)/(2*mx)*H2,xm=Math.ceil(Math.max(...b.map(r=>r[5]||0))/100)*100,Y3=v=>T3+(1-v/xm)*H3;
  const tx=(x,y,t,o)=>{{const e=el("text",Object.assign({{x:x,y:y,"font-size":10,fill:"#999"}},o||{{}}),svg);e.textContent=t;return e}};
  b.forEach((r,i)=>{{if(r[8]){{const x=Math.max(L,X(i)-hw),x2=Math.min(W-R,X(i)+hw);el("rect",{{x:x,y:T,width:x2-x+.4,height:T3+H3-T,fill:"#e8e8ee"}},svg)}}}});
@@ -1786,13 +1835,14 @@ document.querySelectorAll("#md span").forEach(b=>{{b.className=b.dataset.m==MODE
   if(r[5]!=null)el("rect",{{x:X(i)-hw*.75,width:hw*1.5,y:Y3(r[5]),height:Y3(0)-Y3(r[5]),fill:r[9]?"#c3c9d4":"#8a94a6"}},svg)}});
  const fo=b.findIndex(r=>r[5]!=null);if(fo>4)tx((L+X(fo))/2,Y3(0)-8,"2015 年起才有",{{"text-anchor":"middle"}});
  const pl=(k,c)=>el("polyline",{{points:b.map((r,i)=>r[k]==null?"":X(i).toFixed(1)+","+Y(r[k]).toFixed(1)).filter(x=>x).join(" "),fill:"none",stroke:c,"stroke-width":2.2}},svg);
- pl(3,OR);pl(1,PU);el("circle",{{cx:X(n-1),cy:Y(b[n-1][1]),r:3,fill:PU}},svg);
+ el("polyline",{{points:b.map((r,i)=>r[11]==null?"":X(i).toFixed(1)+","+Y(r[11]).toFixed(1)).filter(x=>x).join(" "),fill:"none",stroke:"#f0a860","stroke-width":1.6,"stroke-dasharray":"4 3"}},svg);pl(3,OR);pl(1,PU);el("circle",{{cx:X(n-1),cy:Y(b[n-1][1]),r:3,fill:PU}},svg);
  const dot=(x,y,c)=>el("circle",{{cx:x,cy:y,r:5.5,fill:c,stroke:"#fff","stroke-width":1.6}},svg),lb=(x,y,t,c)=>tx(x,y,t,{{fill:c,"font-size":10.5,"font-weight":700,"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke"}});
  b.forEach((r,i)=>{{if(r[6])el("circle",{{cx:X(i),cy:Y2(0),r:4,fill:"#fff",stroke:"#ef7d00","stroke-width":2.2}},svg);
   if(r[10]){{dot(X(i),Y(r[1]),"#1e8449");lb(X(i)+14,Y(r[1])+17,"回穩","#1e8449")}}
   if(r[7]){{dot(X(i),Y(r[1]),"#e60000");lb(X(i)+8,Y(r[1])-10,"確認","#e60000")}}}});
+ const line=k=>{{const o=[];b.forEach((r,i)=>r[k]!=null&&o.push([X(i),Y(r[k])]));return o}},ob=obs([line(1),line(3),line(11)]);b.forEach((r,i)=>{{if(r[10]||r[7])for(let k=-14;k<=30;k+=4)for(let z=0;z<3;z++)ob.push([X(i)+k,Y(r[1])+(r[10]?14:-13)])}});b.forEach((r,i)=>{{if(r[12]){{el("rect",{{x:X(i)-5,y:Y(r[3])-5,width:10,height:10,rx:2,fill:MK[r[12]][0],stroke:"#fff","stroke-width":1.6}},svg);for(let k=0;k<3;k++)ob.push([X(i),Y(r[3])])}}}});b.forEach((r,i)=>{{if(r[12])mkL(svg,X(i),Y(r[3]),r[12],W,ob,{{r:"房價在跌",o:"房價觀察",g:"房價止穩"}}[r[12]])}});
  const sg=v=>(v>0?"+":"")+v.toFixed(1)+"%",pr=b.map((r,i)=>b.slice(Math.floor(i/4)*4,Math.floor(i/4)*4+4).map(z=>z[3]).find(v=>v!=null));
- const cb=i=>{{const r=b[i];return "<b>"+r[0]+"</b> <span style='color:"+PU+"'>"+r[4].toLocaleString()+" 家"+(r[1]==null?"":",年增 "+sg(r[1]))+"</span>"+(r[2]!=null?"　<span style='color:"+(r[2]<0?"#2e9e5b":"#d9534f")+"'>季增 "+sg(r[2])+"</span>":"")+(r[5]!=null?"　<span style='color:#5f6b7e'>"+(r[9]?"本季到目前":"")+"退會 "+r[5]+" 家</span>":"")+(pr[i]!=null?"　<span style='color:"+OR+"'>房價全年 "+sg(pr[i])+"</span>":"")+(r[6]?" <b style='color:#ef7d00'>○ 季增轉正</b>":"")+(r[10]?" <b style='color:#1e8449'>● 回穩</b>":"")+(r[7]?" <b style='color:#e60000'>● 年增轉正(確認)</b>":"")}};
+ const cb=i=>{{const r=b[i];return "<b>"+r[0]+"</b> <span style='color:"+PU+"'>"+r[4].toLocaleString()+" 家"+(r[1]==null?"":",年增 "+sg(r[1]))+"</span>"+(r[2]!=null?"　<span style='color:"+(r[2]<0?"#2e9e5b":"#d9534f")+"'>季增 "+sg(r[2])+"</span>":"")+(r[5]!=null?"　<span style='color:#5f6b7e'>"+(r[9]?"本季到目前":"")+"退會 "+r[5]+" 家</span>":"")+(r[3]!=null?"　<span style='color:"+OR+"'>房價年增 "+sg(r[3])+"</span>":pr[i]!=null&&+r[0].slice(0,4)<2021?"　<span style='color:"+OR+"'>房價全年 "+sg(pr[i])+"</span>":"")+(r[12]?" <b style='color:"+MK[r[12]][0]+"'>■ "+{{r:"在跌",o:"觀察",g:"止穩"}}[r[12]]+"</b>":"")+(r[11]!=null?"　<span style='color:#b8722a'>實價登錄 "+sg(r[11])+"</span>":"")+(r[6]?" <b style='color:#ef7d00'>○ 季增轉正</b>":"")+(r[10]?" <b style='color:#1e8449'>● 回穩</b>":"")+(r[7]?" <b style='color:#e60000'>● 年增轉正(確認)</b>":"")}};
  rd.innerHTML=cb(n-1);hover(svg,W,L,R,n,cb,rd)}})();
 (function(){{const S=D.st;if(!S||!S.c)return;const svg0=document.getElementById("msv");let cur=svg0;const PU="#5a32a3",OR="#e67e22",GR="#1e8449";
  function list(c){{const o=document.getElementById("dl"),a=(S.t||{{}})[c]||[];if(!a.length){{o.innerHTML="<div class=nt>"+esc(c)+"各鄉鎮市區每季成交太少,不判斷。</div>";return}}
