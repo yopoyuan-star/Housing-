@@ -27,6 +27,8 @@ def say(*a):
 
 
 def _get(url, n=3):
+    from urllib.parse import quote
+    url = quote(url, safe=":/?&=%,#+;~")
     for i in range(n):
         try:
             return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
@@ -76,6 +78,12 @@ def _rows(fmt, c):
 
 def _ym(s):
     """'11510' / '115年10月' / '2026-10' / '202610' → '2026-10'"""
+    import re
+    mm = re.match(r"\s*(\d{2,4})\s*年\s*(\d{1,2})\s*月", str(s))
+    if mm:
+        y, m = int(mm.group(1)), int(mm.group(2))
+        y = y + 1911 if y < 1911 else y
+        return f"{y}-{m:02d}" if 1 <= m <= 12 else None
     s = "".join(ch for ch in str(s) if ch.isdigit())
     if len(s) in (5, 6) and int(s[:-2]) < 1911:          # 民國
         y, m = int(s[:-2]) + 1911, int(s[-2:])
@@ -93,61 +101,61 @@ def _num(v):
         return None
 
 
-def fetch_volume():
-    """內政部 建物所有權登記 按區域別(買賣)— data.gov.tw 13898"""
-    got = {}
-    for fmt, c in _dataset(13898):
-        rs = _rows(fmt, c)
-        if not rs:
+STATIS = ("https://statis.moi.gov.tw/micst/webMain.aspx?sys=220&kind=21&type=1&funid=c0510302&cycle=41&outmode=12&utf=1"
+          "&compmode=0&outkind=3&fldlst=11&codspc0=0,2,3,2,6,1,9,1,12,1,15,16,&codspc1=0,14,&ym={ym}&ymt={ymt}")
+
+
+def fetch_volume(start=2016):
+    """內政部統計查詢網:建物所有權登記─按區域別(買賣),一次查一年(回傳每個月)→ data/house_vol_cnty.csv(22 縣市)+ 全國補到 house_vol.csv"""
+    pc = os.path.join(D, "house_vol_cnty.csv")
+    old = {r["ym"]: r for r in csv.DictReader(open(pc, encoding="utf-8"))} if os.path.exists(pc) else {}
+    now = datetime.now(TW)
+    years = [y for y in range(start, now.year + 1)
+             if y >= now.year - 1 or sum(f"{y}-{m:02d}" in old for m in range(1, 13)) < 12]   # 今年、去年每次重查
+    say(f"  [house] 統計查詢網:要查 {years}")
+    nat_add, got = {}, set()
+    for y in years:
+        roc = y - 1911
+        b = _get(STATIS.format(ym=f"{roc}01", ymt=f"{roc}12"), 2)
+        if not b:
             continue
-        keys = list(rs[0].keys())
-        say(f"  [house] 13898 欄位: {keys}")
-        k0 = keys[0]
-        if "/" in str(rs[0][k0]):                       # 格式:"109年 10月/ 新北市/ 買賣", 棟數_棟
-            kn = next((k for k in keys if "棟" in k), keys[1])
-            for r in rs:
-                parts = [x.strip() for x in str(r[k0]).split("/")]
-                if len(parts) == 3 and parts[2] == "買賣" and "~" not in parts[0]:
-                    ym, a, n = _ym(parts[0]), parts[1].replace("台", "臺"), _num(r[kn])
-                    if ym and n is not None and a in CNTY:
-                        got.setdefault(ym, {})[a] = n
-            if got:
-                say(f"  [house] 13898 期間 {min(got)} ~ {max(got)}")
-                if max(got) < f"{datetime.now(TW).year - 1}-01":
-                    say("  [house] 13898 資料太舊(政府停更),不採用")
-                    return
-            continue
-        kd = next((k for k in keys if any(w in k for w in ("年月", "期間", "統計期", "日期", "年別"))), None)
-        ka = next((k for k in keys if any(w in k for w in ("區域", "縣市", "地區"))), None)
-        kb = next((k for k in keys if "棟" in k and "買賣" in k), None) or next((k for k in keys if "建物" in k and "棟" in k), None)
-        if not (kd and ka and kb):
-            say("  [house] 13898 對不到欄位,原始檔已存到 data/house_raw/,請把這段 log 貼給 Claude")
-            continue
-        for r in rs:
-            ym, a, n = _ym(r[kd]), str(r[ka]).replace("台", "臺").strip(), _num(r[kb])
-            if ym and n is not None and a in CNTY + ["總計", "全國", "臺灣地區"]:
-                got.setdefault(ym, {})[a] = n
-    if not got:
+        rows = {}
+        for r in _rows("CSV", b):
+            v = list(r.values())
+            if len(v) < 2:
+                continue
+            parts = [x.strip() for x in str(v[0]).split("/")]
+            if len(parts) != 3 or parts[2] != "買賣" or "~" in parts[0]:
+                continue
+            ym, a, n = _ym(parts[0]), parts[1].replace("台", "臺"), _num(v[1])
+            if not ym or n is None:
+                continue
+            if a in CNTY:
+                rows.setdefault(ym, {})[a] = int(n)
+            elif "總計" in a:
+                nat_add[ym] = int(n)
+        ok = sorted(k for k, d in rows.items() if len(d) >= 20)
+        for k in ok:
+            old[k] = {"ym": k, **rows[k]}
+        got.update(ok)
+        say(f"  [house] {y} 年:{len(ok)} 個月" + ("" if ok else f",回應前 200 字:{b[:200].decode('utf-8', 'replace')!r}"))
+        time.sleep(0.5)
+    say(f"  [house] 各縣市移轉:這次拿到 {len(got)} 個月,共 {len(old)} 個月" + (f",最新 {max(old)}" if old else ""))
+    if not old:
         return
-    old = {r["ym"]: r for r in csv.DictReader(open(os.path.join(D, "house_vol_cnty.csv")))} if os.path.exists(os.path.join(D, "house_vol_cnty.csv")) else {}
-    for ym, d in got.items():
-        old[ym] = {"ym": ym, **{k: int(v) for k, v in d.items() if k in CNTY}}
-    with open(os.path.join(D, "house_vol_cnty.csv"), "w", newline="") as f:
+    with open(pc, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, ["ym"] + CNTY)
         w.writeheader()
-        for ym in sorted(old):
-            w.writerow(old[ym])
-    # 全國:各縣市加總(22 縣市都有才算),補到 house_vol.csv
-    nat = {r["ym"]: r["全國"] for r in csv.DictReader(open(os.path.join(D, "house_vol.csv")))}
-    add = 0
-    for ym in sorted(old):
-        vals = [_num(old[ym].get(k)) for k in CNTY]
-        if all(v is not None for v in vals[:21]) and ym not in nat:
-            nat[ym] = str(int(sum(v or 0 for v in vals)))
-            add += 1
-    with open(os.path.join(D, "house_vol.csv"), "w") as f:
+        for k in sorted(old):
+            w.writerow({c: old[k].get(c, "") for c in ["ym"] + CNTY})
+    pv = os.path.join(D, "house_vol.csv")
+    nat = {r["ym"]: r["全國"] for r in csv.DictReader(open(pv, encoding="utf-8"))}
+    diff = [(k, int(nat[k]), v) for k, v in sorted(nat_add.items()) if k in nat and int(nat[k]) != v]
+    if diff:
+        say(f"  [house] 全國數字和原有資料不同(以內政部為準):{diff[:6]}")
+    nat.update({k: str(v) for k, v in nat_add.items()})
+    with open(pv, "w", encoding="utf-8") as f:
         f.write("ym,全國\n" + "".join(f"{k},{nat[k]}\n" for k in sorted(nat)))
-    say(f"  [house] 各縣市移轉 {len(got)} 個月,全國新增 {add} 個月")
 
 
 def fetch_rate():
@@ -365,46 +373,45 @@ def render(out="docs/house.html"):
     hp_tbl = "".join(f"<tr><td>{c}</td><td data-v={v}>{v:.1f}</td>{_td(q)}{_td(yy)}{_td(dd)}<td>{pk}</td>{_td(g)}</tr>"
                      for c, v, q, yy, dd, pk, g in hp)
 
-    # --- 各縣市表:實價登錄(自動) + 移轉年增(快照);每月移轉自動資料有就用
+    # --- 各縣市表:每月移轉(內政部統計查詢網)+ 實價登錄(單價、預售);缺的部分用快照
     dq, DIST, CR = _dist_summary()
     yoy = dict((c, v) for c, v in snap["cnty_yoy"]["rows"])
-    if CR and not (cv and len(cv) >= 13):
-        def _n(v, d=0):
-            return f"<td data-v='{'' if v is None else v}'>{'—' if v is None else (f'{v:,.{d}f}' if d else f'{int(v):,}')}</td>"
-        rows = "".join(f"<tr><td>{c}</td>{_n(r[0])}{_td(r[1])}{_td(r[2])}{_n(r[3], 1)}{_td(r[4])}{_n(r[5])}{_td(r[6])}{_td(yoy.get(c))}</tr>"
-                       for c in CNTY if (r := CR.get(c)))
-        cn_title = f"各縣市住宅買賣 {dq}(實價登錄,自動更新)"
-        cn_tbl = _th(["縣市", "成屋筆數", "季增", "年增", "單價中位(萬/坪)", "單價年增", "預售筆數", "預售年增", f"移轉棟數年增({snap['cnty_yoy']['期間']})"]) + rows
-        sx = snap["six"]
-        cn_note = (f"<div class=nt>成屋、預售筆數與單價來自內政部實價登錄(住宅用途、有建物的買賣,單價含車位攤算);"
-                   f"最後一欄是內政部建物買賣移轉棟數的累計年增(手動快照)。實價登錄是申報資料,最近一季之後還會補登,筆數會再增加一些。</div>")
-    elif cv and len(cv) >= 13:
+
+    def _n(v, d=0):
+        return f"<td data-v='{'' if v is None else v}'>{'—' if v is None else (f'{v:,.{d}f}' if d else f'{int(v):,}')}</td>"
+    have_m = bool(cv) and len(cv) >= 13
+    if have_m:
         L = cv[-1]
         ly, lmm = int(L["ym"][:4]), int(L["ym"][5:])
         P = {r["ym"]: r for r in cv}
         pmk = f"{ly if lmm > 1 else ly - 1}-{lmm - 1 if lmm > 1 else 12:02d}"
         pyk = f"{ly - 1}-{lmm:02d}"
-        rows = []
-        for c in CNTY:
+    cols = ["縣市"]
+    if have_m:
+        cols += [f"移轉棟數 {ly}/{lmm:02d}", "月增", "年增", f"1~{lmm}月累計年增"]
+    else:
+        cols += [f"移轉年增({snap['cnty_yoy']['期間']})"]
+    if CR:
+        cols += [f"成交筆數 {dq}", "季增", "年增", "單價中位(萬/坪)", "單價年增", "預售筆數", "預售年增"]
+    rows = []
+    for c in CNTY:
+        t = f"<tr><td>{c}</td>"
+        if have_m:
             n = _num(L.get(c))
             a = sum(_num(r.get(c)) or 0 for r in cv if r["ym"].startswith(f"{ly}-"))
             b = sum(_num(r.get(c)) or 0 for r in cv if r["ym"].startswith(f"{ly - 1}-") and int(r["ym"][5:]) <= lmm)
-            rows.append(f"<tr><td>{c}</td><td data-v='{n or ''}'>{'—' if n is None else f'{int(n):,}'}</td>"
-                        f"{_td(_pct(n, _num(P.get(pmk, {}).get(c))))}{_td(_pct(n, _num(P.get(pyk, {}).get(c))))}{_td(_pct(a, b))}</tr>")
-        cn_title = f"各縣市建物買賣移轉 {ly}/{lmm:02d}(內政部,自動更新)"
-        cn_tbl = _th(["縣市", "棟數", "月增", "年增", f"1~{lmm}月累計年增"]) + "".join(rows)
-        cn_note = ""
-    else:
-        cy = snap["cnty_yoy"]
-        cn_title = f"各縣市建物買賣移轉年增率 {cy['期間']}"
-        cn_tbl = _th(["縣市", "累計年增"]) + "".join(f"<tr><td>{c}</td>{_td(v)}</tr>" for c, v in cy["rows"])
-        sx = snap["six"]
-        cn_note = (f"<details class=sub><summary>六都 {sx['期間']} 快報(媒體報導)</summary><div class=w><table class=st>"
-                   + _th(["縣市", "棟數", "月增", "年增", "累計年增"])
-                   + "".join(f"<tr><td>{c}</td><td data-v='{n or ''}'>{'—' if n is None else f'{n:,}'}</td>{_td(a)}{_td(b)}{_td(d)}</tr>" for c, n, a, b, d in sx["rows"])
-                   + f"</table></div><div class=nt>六都合計 {sx['total'][0]:,} 棟,月增 {sx['total'][1]:+.1f}%、年增 {sx['total'][2]:+.1f}%。</div></details>"
-                   + f"<div class=nt>來源:{cy['來源']}。各縣市每月棟數、月增會在自動抓取成功後換成完整表格。</div>")
-
+            t += _n(n) + _td(_pct(n, _num(P.get(pmk, {}).get(c)))) + _td(_pct(n, _num(P.get(pyk, {}).get(c)))) + _td(_pct(a, b))
+        else:
+            t += _td(yoy.get(c))
+        if CR:
+            r = CR.get(c) or [None] * 7
+            t += _n(r[0]) + _td(r[1]) + _td(r[2]) + _n(r[3], 1) + _td(r[4]) + _n(r[5]) + _td(r[6])
+        rows.append(t + "</tr>")
+    cn_title = "各縣市房市" + ("(每月移轉 + 實價登錄,自動更新)" if have_m else "(實價登錄自動更新;移轉為快照)" if CR else f"建物買賣移轉年增率 {snap['cnty_yoy']['期間']}")
+    cn_tbl = _th(cols) + "".join(rows)
+    cn_note = ("<div class=nt>" + ("移轉棟數:內政部建物所有權登記(買賣),每月。" if have_m else f"移轉年增:{snap['cnty_yoy']['來源']}(手動快照)。")
+               + ("成交筆數、單價、預售:內政部實價登錄,每季;住宅用途、有建物的買賣,單價含車位攤算。實價登錄最近一季之後還會補登,筆數會再增加一些。" if CR else "")
+               + "</div>")
     ca = snap["cathay"]
     ca_tbl = _th(["地區", "萬/坪", "季增", "年增"]) + "".join(f"<tr><td>{c}</td><td data-v={p}>{p:.2f}</td>{_td(q, 2)}{_td(yy, 2)}</tr>" for c, p, q, yy in ca["rows"])
     p5, bk = snap["presale591"], snap["broker"]
@@ -429,10 +436,10 @@ td:first-child,th:first-child{{text-align:left}}th{{background:#f3eefb;position:
 .chips{{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}}.chips span{{font-size:12px;padding:3px 9px;border-radius:12px;border:1.5px solid;cursor:pointer;user-select:none}}
 .chips span.off{{opacity:.35}}.rd{{font-size:12.5px;color:#444;min-height:20px;margin:2px 0}}svg{{display:block;width:100%;height:auto;touch-action:pan-y}}
 .hint{{font-size:12px;color:#5a32a3;margin:-4px 0 6px}}#ct td:first-child{{color:#5a32a3;cursor:pointer;text-decoration:underline dotted}}#ct tr.sel td{{background:#f3eefb}}
-#dt td:first-child,#dt th:first-child{{position:sticky;left:0;z-index:1}}#dt td:first-child{{background:#fcfaff;font-weight:600}}#dt th:first-child{{z-index:2}}#dp{{margin-top:8px}}#dp .box{{border:1.5px solid #c9b8ec;border-radius:10px;padding:8px 10px;background:#fcfaff}}#dp h4{{margin:0 0 6px;font-size:14px}}#dp .x{{float:right;cursor:pointer;color:#888}}
+#dt td:first-child,#dt th:first-child,#ct td:first-child,#ct th:first-child{{position:sticky;left:0;z-index:1}}#dt td:first-child{{background:#fcfaff;font-weight:600}}#ct td:first-child{{background:#fff}}#dt th:first-child,#ct th:first-child{{z-index:2}}#dp{{margin-top:8px}}#dp .box{{border:1.5px solid #c9b8ec;border-radius:10px;padding:8px 10px;background:#fcfaff}}#dp h4{{margin:0 0 6px;font-size:14px}}#dp .x{{float:right;cursor:pointer;color:#888}}
 details.sub{{margin-top:8px}}details.sub summary{{cursor:pointer;font-size:13px;color:#5a32a3}}
 </style></head><body>
-<div class=cd><h2>🏠 台灣房市儀表板 <small style="color:#888;font-weight:400;font-size:12px">更新 {now}・<a href="https://yopoyuan-star.github.io/Z-score/zscore.html">回 6/6 主頁</a></small></h2>
+<div class=cd><h2>🏠 台灣房市儀表板 <small style="color:#888;font-weight:400;font-size:12px">更新 {now}</small></h2>
 <div class=k>
 <div><small>全國建物買賣移轉 {lm.replace('-', '/')}</small><b>{ln:,} 棟</b><small>月增 {_f(_pct(ln, vd.get(pm)))}・年增 {_f(_pct(ln, vd.get(py)))}</small></div>
 <div><small>{y} 年 1~{m} 月累計</small><b>{ytd / 1e4:.2f} 萬棟</b><small>年增 {_f(_pct(ytd, ytdp))}</small></div>
