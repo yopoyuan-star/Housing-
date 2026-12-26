@@ -760,6 +760,7 @@ td:first-child,th:first-child{{text-align:left}}th{{background:#f3eefb;position:
 .alo{{background:#eef0f3;color:#555;font-size:12.5px;padding:7px 12px;line-height:1.5}}.alo .dot{{display:inline-block;width:10px;height:10px;border-radius:50%;background:#aab0b8;margin-right:7px}}
 .rb>summary{{cursor:pointer;list-style:none;position:relative;padding-right:52px;font-size:15px}}.rb>summary::-webkit-details-marker{{display:none}}.rb>summary small{{display:block;font-size:12.5px;color:#666;margin-top:3px}}.rb>summary:after{{content:'展開 ▼';position:absolute;right:0;top:2px;font-size:12.5px;color:#5a32a3}}.rb[open]>summary:after{{content:'收起 ▲'}}
 .bh{{font-size:13.5px;font-weight:700;margin:10px 0 4px;color:#5a32a3}}.bt th{{vertical-align:bottom;line-height:1.35}}.bt td:first-child,.bt th:first-child{{position:sticky;left:0;background:#fff;z-index:1}}.bt th:first-child{{background:#f3eefb}}@media(max-width:600px){{.bt td,.bt th{{padding:5px 4px;font-size:12px}}}}.bt tr.hl td{{background:#fff0f0;font-weight:700}}
+td{{-webkit-tap-highlight-color:transparent}}tr.pk>td{{background:#fff3c4!important}}@media(hover:hover){{table tr:not(.pk):hover>td{{background:#faf6e6}}}}
 .rlow{{display:inline-block;background:#e60000;color:#fff;font-weight:700;font-size:12.5px;border-radius:8px;padding:2px 8px;margin:2px 0}}.k>div.lowk{{border:2px solid #e60000}}.k div>small{{display:block}}
 details.sub{{margin-top:8px}}details.sub summary{{cursor:pointer;font-size:13px;color:#5a32a3}}
 </style></head><body>
@@ -875,6 +876,8 @@ function showDist(c,tr){{const dp=document.getElementById("dp");document.querySe
  dp.innerHTML=h;sortable(document.getElementById("dt"));dp.scrollIntoView({{behavior:"smooth",block:"nearest"}})}}
 document.querySelectorAll("#ct tr").forEach((tr,i)=>{{if(!i)return;const td=tr.children[0];td.onclick=()=>showDist(td.textContent.trim(),tr)}});
 document.querySelectorAll("table.st").forEach(sortable);
+document.addEventListener("click",e=>{{const td=e.target.closest("td");if(!td)return;const tr=td.parentNode,tb=tr.closest("table"),keep=tb.id=="ct"&&td===tr.children[0],was=tr.classList.contains("pk");
+ tb.querySelectorAll("tr.pk").forEach(x=>x.classList.remove("pk"));if(!was||keep)tr.classList.add("pk")}});
 document.querySelectorAll("a[href='#rbt'],a[href='#bkt']").forEach(a=>a.addEventListener("click",()=>{{document.getElementById(a.getAttribute("href").slice(1)).open=true}}));
 </script></body></html>"""
     os.makedirs(os.path.dirname(out), exist_ok=True)
