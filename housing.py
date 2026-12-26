@@ -510,8 +510,8 @@ const hc=document.getElementById("hc");Object.keys(D.h).forEach(c=>{{const s=doc
  [100000,200000,300000,400000].forEach(x=>{{const t=el("text",{{x:W-R+4,y:Y2(x)+3,"font-size":10,fill:"#5a32a3"}},svg);t.textContent=(x/1e4)+"萬"}});
  const S=Object.fromEntries(s);hover(svg,W,L,R,n,i=>"<b>"+v[i][0].replace("-","/")+"</b> 當月 "+v[i][1].toLocaleString()+" 棟"+(S[i]?"　近 12 月合計 "+(S[i]/1e4).toFixed(1)+" 萬棟":""),document.getElementById("vr"))}})();
 (function(){{const svg=document.getElementById("rs"),W=WW,H=WW<600?190:200,L=44,R=14,T=10,B=24,r=D.r,n=r.length;let lo=1e9,hi=-1e9;r.forEach(d=>{{lo=Math.min(lo,d[1]);hi=Math.max(hi,d[1])}});
- lo=Math.floor(lo*10)/10;hi=Math.ceil(hi*10)/10;axis(svg,W,H,L,R,T,B,lo,hi,x=>x.toFixed(2)+"%",4);const X=i=>L+i*(W-L-R)/(n-1),Y=x=>T+(hi-x)/(hi-lo)*(H-T-B);
- r.forEach((d,i)=>{{if(d[0].endsWith("-01")){{const t=el("text",{{x:X(i),y:H-6,"font-size":10,fill:"#888","text-anchor":"middle"}},svg);t.textContent=d[0].slice(0,4)}}}});
+ const st=hi-lo>3?1:0.1;lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;let nt=Math.round((hi-lo)/st);while(nt>8)nt/=2;axis(svg,W,H,L,R,T,B,lo,hi,x=>x.toFixed(st<1?1:0)+"%",Math.round(nt));const ev=n>150?5:n>60?2:1;const X=i=>L+i*(W-L-R)/(n-1),Y=x=>T+(hi-x)/(hi-lo)*(H-T-B);
+ r.forEach((d,i)=>{{if(d[0].endsWith("-01")&&(+d[0].slice(0,4))%ev==0){{const t=el("text",{{x:X(i),y:H-6,"font-size":10,fill:"#888","text-anchor":"middle"}},svg);t.textContent=d[0].slice(0,4)}}}});
  el("polyline",{{points:r.map((d,i)=>X(i).toFixed(1)+","+Y(d[1]).toFixed(1)).join(" "),fill:"none",stroke:"#2e86c1","stroke-width":2.2}},svg);
  hover(svg,W,L,R,n,i=>"<b>"+r[i][0].replace("-","/")+"</b> "+r[i][1].toFixed(3)+"%",document.getElementById("rr"))}})();
 
