@@ -1,0 +1,29 @@
+name: House dashboard
+# 台灣房市儀表板:抓內政部(各縣市建物買賣移轉)、央行(房貸利率)→ 產生 docs/house.html
+# 每月 3、13、23 日台北 10:00 自動跑;也可以手動按「Run workflow」
+on:
+  schedule:
+    - cron: "0 2 3,13,23 * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: house
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -u housing.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs data
+          git diff --cached --quiet && exit 0
+          git commit -m "house update $(date -u +%F)"
+          for i in 1 2 3 4 5; do git push && exit 0; sleep 10; git pull --rebase -X ours origin ${GITHUB_REF_NAME}; done
+          exit 1
