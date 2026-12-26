@@ -341,7 +341,7 @@ PJ_KEEP = 8                                                  # 建案成交明�
 
 
 def _case_rows(b):
-    """預售屋備查檔(xls)→ [[區, 案名, 起造人, 戶數, 備查日 YYYY-MM-DD, 編號]]"""
+    """預售屋備查檔(xls)→ [[區, 案名, 起造人, 戶數, 備查日 YYYY-MM-DD, 編號, 街道, 基地地號]]"""
     out, H = [], None
     for r in _sheet_rows(b, "xls"):
         if r[0] == "#表":
@@ -356,7 +356,7 @@ def _case_rows(b):
             d = re.sub(r"\D", "", g("申報備查日期")).zfill(7)
             if g("建案名稱") and len(d) == 7 and d != "0000000":
                 out.append([g("鄉鎮市區"), g("建案名稱"), g("起造人"), int(hh[-1]) if hh else None,
-                            f"{int(d[:3]) + 1911}-{d[3:5]}-{d[5:]}", g("編號")])
+                            f"{int(d[:3]) + 1911}-{d[3:5]}-{d[5:]}", g("編號"), g("坐落街道"), g("坐落基地")])
     return out
 
 
@@ -385,8 +385,209 @@ def fetch_case():
         say(f"  [house] 預售備查:{' '.join(got)};沒寫戶數 {mh} 案")
 
 
+POI_Q = {"park": 'nwr["leisure"="park"]["name"]', "rail": 'nwr["railway"="station"]["name"]',
+         "school": 'nwr["amenity"~"^(school|college|university)$"]["name"]', "mall": 'nwr["shop"~"^(mall|department_store)$"]["name"]',
+         "shop": 'nwr["shop"~"^(supermarket|convenience)$"]["name"]'}
+POI_SRV = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+POI_BOX = "(21.85,119.3,25.35,122.1)"                         # 本島、澎湖
+
+
+def _poi_kind(cat, t):
+    """OSM 標籤 → (類別, 名稱);不要的回傳 None"""
+    n = (t.get("name:zh-Hant") or t.get("name") or "").strip()
+    if not n:
+        return None
+    if cat == "rail":
+        if t.get("station") in ("subway", "light_rail", "monorail") or t.get("subway") == "yes" or t.get("light_rail") == "yes" or re.search(r"捷運|輕軌", (t.get("network") or "") + (t.get("operator") or "") + n):
+            return "mrt", n
+        return ("hsr" if "高鐵" in n + (t.get("operator") or "") + (t.get("network") or "") or "高速鐵路" in (t.get("operator") or "") else "tra"), n
+    if cat == "park" and re.search(r"用地|預定", n):
+        return None
+    if cat == "school":
+        if re.search(r"補習|幼兒園|駕訓|語言|安親|道場|分班", n):
+            return None
+        return ("uni" if t.get("amenity") != "school" or re.search(r"大學|學院|專科", n) else "ele" if re.search(r"國小|小學|國民小學", n) else
+                "jun" if re.search(r"國中|國民中學|中學國中", n) else "sen" if re.search(r"高中|高級|高工|高商|中學|家商|工商", n) else "oth"), n
+    if cat == "shop":
+        b = n + (t.get("brand") or "")
+        if re.search(r"蝦皮|店到店|菸酒|檳榔", b):
+            return None
+        if "全聯" in b:
+            return "px", "全聯福利中心" if "全聯" in n else n
+        m = re.search(r"7-?(?:ELEVEN|11)|統一超商|全家|萊爾富|Hi-?Life|OK超商|OK便利|OK ?mart", b, re.I)
+        if m:
+            k = m.group(0).lower()
+            return "conv", "7-ELEVEN" if k[0] == "7" or "統一" in k else "全家" if "全家" in k else "萊爾富" if "萊" in k or "hi" in k else "OK 超商"
+        return ("sup", n) if t.get("shop") == "supermarket" else None
+    return cat, n
+
+
+def fetch_poi():
+    """OpenStreetMap 周邊設施 → data/house_poi.json {"d":日期, "p":{類別:[[緯度*1e5, 經度*1e5, 名稱]]}};25 天更新一次"""
+    from urllib.parse import urlencode
+    p = os.path.join(D, "house_poi.json")
+    old = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {"d": "", "p": {}, "src": {}}
+    now = datetime.now(TW)
+    if old["d"] and not old.get("miss") and (now - datetime.strptime(old["d"], "%Y-%m-%d").replace(tzinfo=TW)).days < 25:
+        return
+    P, miss = dict(old["p"]), []
+    for cat, q in POI_Q.items():
+        got = None
+        for srv in POI_SRV * 2:
+            try:
+                rq = urllib.request.Request(srv, data=urlencode({"data": f"[out:json][timeout:180];{q}{POI_BOX};out tags center;"}).encode(), headers=UA)
+                got = json.loads(urllib.request.urlopen(rq, timeout=240).read())["elements"]
+                if got:
+                    break
+            except Exception as e:
+                say(f"  [house] 周邊設施 {cat} {srv.split('/')[2]} 失敗:{e}")
+                time.sleep(8)
+        if not got:
+            miss.append(cat)
+            continue
+        new = {}
+        for e in got:
+            c = e.get("center") or e
+            k = _poi_kind(cat, e.get("tags") or {})
+            if k and c.get("lat"):
+                new.setdefault(k[0], {})[round(c["lat"] * 1e5), round(c["lon"] * 1e5)] = k[1]
+        P.update({k: [[a, b, n] for (a, b), n in v.items()] for k, v in new.items()})
+        time.sleep(3)
+    if P:
+        json.dump({"d": f"{now:%Y-%m-%d}", "p": P, "miss": miss}, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    say("  [house] 周邊設施:" + " ".join(f"{k}{len(v)}" for k, v in P.items()) + (f";沒抓到 {miss}" if miss else ""))
+
+
+def _matcher(rows):
+    """建案名 → 備查列。先比同區同名,再比全縣唯一同名,最後同區只有一案互相包含"""
+    ix, ix2 = {}, {}
+    for r in sorted(rows, key=lambda r: r[4]):
+        k = _norm(r[1])
+        ix[r[0], k] = r
+        ix2.setdefault(k, {})[r[0]] = r
+
+    def f(d, n):
+        k = _norm(n)
+        r = ix.get((d, k)) or (next(iter(ix2[k].values())) if len(ix2.get(k, {})) == 1 else None)
+        if not r and len(k) >= 3:
+            z = [y for (a, x), y in ix.items() if a == d and len(x) >= 3 and (x in k or k in x)]
+            r = z[0] if len(z) == 1 else None
+        return r
+    return f
+
+
+def _lot(t):
+    m = re.match(r"\s*(.+?段(?:.{1,3}小段)?)\s*0*(\d+(?:-\d+)?)\s*地?號?", t or "")
+    return (m.group(1).split("區")[-1] if "區" in m.group(1)[:4] else m.group(1), re.sub(r"-0+$", "", m.group(2))) if m else None
+
+
+def _road(t):
+    """坐落街道 → 路名(含段)"""
+    t = re.sub(r"^.*?[縣市].{1,3}[鄉鎮市區]", "", (t or "").strip())
+    t = re.sub(r"^.{1,4}[村里](?:\d+鄰)?", "", t)
+    m = re.match(r"(.{1,8}?(?:路|街|大道)(?:[一二三四五六七八九十]段)?)", t)
+    return m.group(1) if m else None
+
+
+def _in_tw(a, b):
+    return 21.8 < a < 26.5 and 118 < b < 122.2
+
+
+def fetch_geo(limit=1500):
+    """近一年有成交的建案 → 座標 data/house_geo.json {備查編號: [緯度, 經度, 精度 1 地號 / 2 路名 / 0 查不到, 查詢日]}"""
+    from urllib.parse import quote
+    ld = lambda f: json.load(open(os.path.join(D, f), encoding="utf-8")) if os.path.exists(os.path.join(D, f)) else {}
+    case, pres, geo = ld("house_case.json"), ld("house_presale.json"), ld("house_geo.json")
+    today = datetime.now(TW)
+    fresh = lambda g: g and (g[2] or (today - datetime.strptime(g[3], "%Y-%m-%d").replace(tzinfo=TW)).days < 60)
+    todo = {}
+    for c, a in (pres.get("proj") or {}).items():
+        if c not in case:
+            continue
+        f = _matcher(case[c])
+        for d, dd in a.items():
+            for n, v in dd.items():
+                r = f(d, n)
+                if r and len(r) >= 8 and r[5] and not fresh(geo.get(r[5])):
+                    x = todo.setdefault(r[5], [c, r, 0])
+                    x[2] += sum(q[0] for q in v.values())
+    L = sorted(todo.items(), key=lambda x: (x[1][0] not in SIX, -x[1][2]))
+    if not L:
+        return
+    say(f"  [house] 建案定位:要查 {len(L)} 案")
+    t0, d8, n1, n2, shown = time.time(), f"{today:%Y-%m-%d}", 0, 0, False
+    save = lambda: json.dump(geo, open(os.path.join(D, "house_geo.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    # 1. 地號
+    B = [(i, c, r, l) for i, (c, r, _) in L if (l := _lot(r[7]))]
+    bad = 0
+    for k in range(0, len(B), 10):
+        if time.time() - t0 > limit / 2 or bad >= 5:
+            break
+        g = B[k:k + 10]
+        b = _get("https://twland.ronny.tw/index/search?" + "&".join(f"lands[]={quote(c)},{quote(l[0])},{l[1]}" for _, c, _, l in g), 1)
+        time.sleep(1)
+        try:
+            fs = json.loads(b)["features"]
+        except Exception:
+            bad += 1
+            continue
+        bad = 0
+        if fs and not shown:
+            shown = True
+            say(f"  [house] 地號服務欄位:{ {k: v for k, v in fs[0].get('properties', {}).items()} }"[:400])
+        for f in fs:
+            pr = {k: str(v) for k, v in (f.get("properties") or {}).items()}
+            pts, st = [], [(f.get("geometry") or {}).get("coordinates")]
+            while st:
+                x = st.pop()
+                if isinstance(x, list) and len(x) >= 2 and all(isinstance(z, (int, float)) for z in x[:2]):
+                    pts.append(x)
+                elif isinstance(x, list):
+                    st += x
+            if not pts:
+                continue
+            lon, lat = (min(p[0] for p in pts) + max(p[0] for p in pts)) / 2, (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2
+            town, vals = pr.get("鄉鎮") or pr.get("鄉鎮市區") or "", set(pr.values())
+            for i, c, r, l in g:
+                if i not in geo or not geo[i][2]:
+                    if l[1] in {re.sub(r"^0+", "", v) for v in vals} and any(l[0] == v or l[0] in v for v in vals) and (not town or r[0][:2] in town) and _in_tw(lat, lon):
+                        geo[i] = [round(lat, 5), round(lon, 5), 1, d8]
+                        n1 += 1
+    save()
+    # 2. 路名(OpenStreetMap,每秒最多一次)
+    cache, bad = {}, 0
+    for i, (c, r, _) in L:
+        if fresh(geo.get(i)):
+            continue
+        if time.time() - t0 > limit or bad >= 8:
+            break
+        rd = _road(r[6])
+        if not rd:
+            geo[i] = [0, 0, 0, d8]
+            continue
+        key = (c, r[0], rd)
+        if key not in cache:
+            b = _get("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=tw&accept-language=zh-TW&q=" + quote(f"{rd}, {r[0]}, {c}"), 1)
+            time.sleep(1.1)
+            try:
+                z = [x for x in json.loads(b) if r[0] in x.get("display_name", "")]
+                cache[key] = (float(z[0]["lat"]), float(z[0]["lon"])) if z else None
+                bad = 0
+            except Exception:
+                bad += 1
+                continue
+        x = cache[key]
+        if x and _in_tw(*x):
+            geo[i] = [round(x[0], 5), round(x[1], 5), 2, d8]
+            n2 += 1
+        else:
+            geo[i] = [0, 0, 0, d8]
+    save()
+    say(f"  [house] 建案定位:地號 {n1} 案、路名 {n2} 案,累計有座標 {sum(1 for g in geo.values() if g[2])} 案")
+
+
 def fetch():
-    for f in (fetch_volume, fetch_rate, fetch_dist, fetch_case, fetch_broker, fetch_union):
+    for f in (fetch_volume, fetch_rate, fetch_dist, fetch_case, fetch_poi, fetch_geo, fetch_broker, fetch_union):
         try:
             f()
         except Exception as e:
@@ -1104,6 +1305,49 @@ def _builder(t):
     return re.sub(r"(股份)?有限公司.*$", "", a).strip() or a
 
 
+NEAR = [("mrt", "🚇", "捷運站", 1), ("tra", "🚆", "台鐵", 1), ("hsr", "🚄", "高鐵", 1), ("park", "🌳", "公園", 2), ("ele", "🏫", "國小", 1), ("jun", "🏫", "國中", 1),
+        ("sen", "🏫", "高中職", 1), ("uni", "🎓", "大專院校", 1), ("mall", "🏬", "商場百貨", 1), ("px", "🛒", "全聯", 1), ("sup", "🛒", "其他超市量販", 1), ("conv", "🏪", "超商", 2)]
+
+
+def _near(geo, poi, used):
+    """建案座標 × 周邊設施 → {編號: {g:[緯,經,精度], n:[[類別序, 名稱, 公尺, 緯, 經]], c:{類別序: 500 公尺內家數}}}"""
+    import math
+    G = {}
+    for k, v in poi.items():                                  # 0.02 度網格,加快找最近
+        for a, b, n in v:
+            G.setdefault(k, {}).setdefault((a // 2000, b // 2000), []).append((a / 1e5, b / 1e5, n))
+    out = {}
+    for i in used:
+        g = geo.get(i)
+        if not g or not g[2]:
+            continue
+        la, lo, _p, *_ = g
+        kx, ky = 111320 * math.cos(math.radians(la)), 110950
+        ca, cb = int(la * 1e5) // 2000, int(lo * 1e5) // 2000
+        N, C = [], {}
+        for z, (k, _i, _n, m) in enumerate(NEAR):
+            if k not in G:
+                continue
+            best, ring = [], 0
+            while ring <= 12:
+                for a in range(ca - ring, ca + ring + 1):
+                    for b in range(cb - ring, cb + ring + 1):
+                        if max(abs(a - ca), abs(b - cb)) == ring:
+                            best += [(math.hypot((x[1] - lo) * kx, (x[0] - la) * ky), x) for x in G[k].get((a, b), [])]
+                if ring >= 1 and len([1 for d, _ in best if d < ring * 2000]) >= m:
+                    break
+                ring += 1
+            best.sort(key=lambda t: t[0])
+            seen = []
+            for d, x in best:
+                if len(seen) < m and d <= 20000 and (k == "conv" or x[2] not in seen):
+                    seen.append(x[2])
+                    N.append([z, x[2], round(d), round(x[0], 5), round(x[1], 5)])
+            C[z] = sum(d <= 500 for d, _ in best)
+        out[i] = {"g": g[:3], "n": N, "c": C}
+    return out
+
+
 def _presale():
     """預售屋:走勢、六都推案前三名區域、建案明細、建商佔比 → 給網頁的資料"""
     rp = os.path.join(D, "house_dist_raw.json")
@@ -1171,12 +1415,9 @@ def _presale():
     T10 = {"y": ys, "s": "全國" if full else "、".join(CS), "f": int(full), "r": [[k, *v] for k, v in sorted(g.items(), key=lambda a: -a[1][0])[:10]]}
     # 建案明細(近 4 季有成交)
     s4 = [f"{q // 4 - 1911}S{q % 4 + 1}" for q in range(lq, lq - 4, -1)]
-    PJ, hit, tot = {}, 0, 0
+    PJ, hit, tot, used = {}, 0, 0, {}
     for c, a in pres["proj"].items():
-        ix, ix2 = {}, {}
-        for d, n, b, h, _ in sorted(CS.get(c, []), key=lambda r: r[4]):
-            ix[d, _norm(n)] = (b, h)
-            ix2.setdefault(_norm(n), {})[d] = (b, h)
+        mf = _matcher(case[c]) if c in case else (lambda d, n: None)
         for d, dd in a.items():
             L = []
             for n, v in dd.items():
@@ -1185,13 +1426,14 @@ def _presale():
                     continue
                 m = sum(x[0] for x in w)
                 av = lambda i, r: None if not (z := [(x[i], x[0]) for x in w if x[i] is not None]) else round(sum(a * b for a, b in z) / sum(b for _, b in z), r)
-                k = _norm(n)
-                f = ix.get((d, k)) or (next(iter(ix2[k].values())) if len(ix2.get(k, {})) == 1 else None)
-                if not f and len(k) >= 3:                     # 案名差一點(例如少「第二期」):同區只有一案互相包含才認
-                    z = {x: y for (dd2, x), y in ix.items() if dd2 == d and len(x) >= 3 and (x in k or k in x)}
-                    f = next(iter(z.values())) if len(z) == 1 else None
+                f = mf(d, n)
+                if f:
+                    uid = f[5] if len(f) >= 8 else ""
+                    if uid:
+                        used[uid] = f
+                    f = (bid(f[2]), f[3], uid)
                 tot, hit = tot + 1, hit + bool(f)
-                L.append([n, f[0] if f else -1, (v.get(s4[0]) or [0])[0], m, av(1, 1), av(2, 0), f[1] if f else None])
+                L.append([n, f[0] if f else -1, (v.get(s4[0]) or [0])[0], m, av(1, 1), av(2, 0), f[1] if f else None, f[2] if f else ""])
             if L:
                 PJ.setdefault(c, {})[d] = sorted(L, key=lambda x: (-x[2], -x[3]))
     if tot:
@@ -1222,6 +1464,14 @@ def _presale():
             ps = [p if (n or 0) >= 10 else None for n, p in zip(ser(c, d, 2, tq), ser(c, d, 5, tq))]
             R.append([d, hh.get(d), cn.get(d), n4.get(d, 0), ps[lq - t0], ss, [x if q <= lq else None for q, x in zip(tq, ser(c, d, 2, tq))], ps])
         TOP[c] = {"r": R, "h": int(bool(hh)), "s": sum(key.values())}
+    poi = ld("house_poi.json", {"d": "", "p": {}})
+    nr = _near(ld("house_geo.json", {}), poi["p"], used)
+    for u, x in nr.items():
+        x["l"] = used[u][6]
+    if nr:
+        say(f"  [house] 建案周邊:{len(nr)} 案有座標")
+    os.makedirs("docs", exist_ok=True)
+    json.dump({"d": poi["d"], "k": [[a, b, c] for a, b, c, _ in NEAR], "have": [k for k in poi["p"]], "p": nr}, open("docs/near.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     return {"q": [qn(q) for q in axq], "n": N, "p": P, "B": B, "pie": PIE, "pj": PJ, "tq": [qn(q) for q in tq], "top": TOP, "t10": T10, "last": last, "yr": yr, "lq": qn(lq)}
 
 
@@ -1406,7 +1656,7 @@ td:first-child,th:first-child{{text-align:left}}th{{background:#f3eefb;position:
 .rb>summary{{cursor:pointer;list-style:none;position:relative;padding-right:52px;font-size:15px}}.rb>summary::-webkit-details-marker{{display:none}}.rb>summary small{{display:block;font-size:12.5px;color:#666;margin-top:3px}}.rb>summary:after{{content:'展開 ▼';position:absolute;right:0;top:2px;font-size:12.5px;color:#5a32a3}}.rb[open]>summary:after{{content:'收起 ▲'}}
 .bh{{font-size:13.5px;font-weight:700;margin:10px 0 4px;color:#5a32a3}}.bt th{{vertical-align:bottom;line-height:1.35}}.bt td:first-child,.bt th:first-child{{position:sticky;left:0;background:#fff;z-index:1}}.bt th:first-child{{background:#f3eefb}}@media(max-width:600px){{.bt td,.bt th{{padding:5px 4px;font-size:12px}}}}.bt tr.ho td{{background:#fff4e5;font-weight:700}}.rorg{{color:#d06a00}}.rgrn{{color:#1e8449}}.bt tr.hg td{{background:#eaf6ee;font-weight:700}}.sl>div{{margin:7px 0;line-height:2}}.sl>div>b{{display:block;font-size:13px;line-height:1.5}}.sc{{display:inline-block;font-size:12.5px;line-height:1.5;border-radius:8px;padding:2px 8px;margin:0 6px 5px 0;border:1px solid}}.sc i{{font-style:normal;font-size:11px;opacity:.8;margin-left:4px}}.sc.g{{background:#eaf6ee;border-color:#8fcaa3;color:#176b39}}.sc.o{{background:#fff4e5;border-color:#f3c48b;color:#8a4a00}}.sc.r{{background:#fdeeee;border-color:#eeb4b4;color:#a61b1b}}.sc.n{{background:#f4f5f7;border-color:#dcdfe5;color:#555}}.sc small{{font-size:11px}}#stt td{{vertical-align:middle}}#stt td .sc{{margin:0}}#dt td .sc{{margin:0}}#dt td small{{color:#666;font-size:11.5px}}.cb small{{font-size:11.5px;opacity:.75}}#mbox{{border:1.5px solid #c9b8ec;border-radius:10px;padding:8px 10px;margin:4px 0 12px;background:#fcfaff}}#mbox h3{{margin:0 0 4px}}#mx{{float:right;font:inherit;font-size:13px;border:0;background:none;color:#5a32a3;padding:4px 0 4px 10px;cursor:pointer}}
 .tip{{font-size:13.5px;min-height:24px;line-height:24px;margin:4px 0;color:#444;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.pie [data-i]{{transition:opacity .12s;cursor:pointer}}.pie.h [data-i]{{opacity:.28}}.pie.h [data-i].s{{opacity:1}}.hb{{fill:transparent}}.hb.s{{fill:rgba(230,126,34,.16)}}.tt.s{{color:#c05e00;font-weight:700}}.tt{{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}.tg{{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-top:8px}}.tg>div{{border:1px solid #e3dcf3;border-radius:10px;padding:7px 8px;background:#fcfaff}}.tg b{{display:block;font-size:13px;line-height:1.35}}.tg small{{color:#666;font-size:11.5px}}
-.sc.ctg{{font-size:11px;padding:1px 6px;margin:3px 4px 0 0;border-radius:6px;line-height:1.5;font-weight:700;display:inline-block}}td.pc{{color:#5a32a3;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-weight:700}}#pm{{position:fixed;inset:0;background:rgba(20,15,35,.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:12px}}#pm[hidden]{{display:none}}.pmb{{background:#fff;border-radius:14px;padding:12px;width:100%;max-width:820px;max-height:88vh;overflow:auto;position:relative;box-sizing:border-box;overscroll-behavior:contain}}#pmx{{position:sticky;top:0;float:right;z-index:3;font:inherit;font-size:16px;width:36px;height:36px;border:0;border-radius:50%;background:#f0ebfb;color:#5a32a3;cursor:pointer}}#pmc h3{{margin:4px 0 8px}}#pjt td:first-child,#pjt td:nth-child(2){{white-space:normal;text-align:left;min-width:84px}}#pjt th:nth-child(2){{text-align:left}}.pie{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0 10px}}.pie svg{{width:210px;flex:0 0 210px;margin:0 auto}}.pie .pl{{flex:1 1 260px;font-size:13px}}.pl div{{display:flex;gap:7px;align-items:baseline;padding:3px 0;border-bottom:1px solid #f0eef6}}.pl i{{flex:0 0 11px;height:11px;border-radius:3px}}.pl span{{flex:1}}.pl b{{min-width:46px;text-align:right}}.pl small{{color:#777;min-width:92px;text-align:right}}#stt td small{{color:#666;font-size:11.5px}}#stt tr.star td{{background:#f0f9f2}}#stt td:first-child{{font-weight:600;color:#5a32a3;cursor:pointer}}.cb{{font:inherit;font-size:13px;line-height:1.5;border:1px solid #cdbdeb;background:#fff;color:#5a32a3;border-radius:8px;padding:4px 10px;margin:0 6px 5px 0;cursor:pointer}}.cb.on{{background:#5a32a3;color:#fff;border-color:#5a32a3}}.ar{{font-size:11px;color:#888;margin:0 6px 0 2px}}.no{{font-size:12.5px;color:#999}}#ct td[data-tag]::after{{content:attr(data-tag);display:inline-block;margin-left:5px;font-size:10.5px;font-weight:700;border-radius:6px;padding:0 5px}}#ct td[data-tk=g]::after{{background:#1e8449;color:#fff}}#ct td[data-tk=o]::after{{background:#ffe3c2;color:#8a4a00}}.alg{{border-color:#ef7d00;background:#fffaf3}}.alg .alh{{background:#ef7d00}}.alg .als{{color:#8a4a00}}.stg{{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 0}}.al .stg{{margin:9px 14px 0}}.stg span{{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid #c9ced6;color:#8a909a;background:#fff}}.stg .on{{font-weight:700;color:#fff;border-color:transparent}}.stg .s1{{background:#6b7280}}.stg .s2{{background:#ef7d00}}.stg .s3{{background:#e60000}}
+.sc.ctg{{font-size:11px;padding:1px 6px;margin:3px 4px 0 0;border-radius:6px;line-height:1.5;font-weight:700;display:inline-block}}td.pn{{color:#5a32a3;cursor:pointer;font-weight:600}}td.pn u{{text-underline-offset:3px}}.tg1{{display:block;width:max-content;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 7px;margin-top:3px;line-height:1.55}}.tg1.m{{background:#e3f0ff;color:#0d4f9e;border:1px solid #9cc4f2}}.tg1.p{{background:#e8f6ec;color:#176b39;border:1px solid #a9d9b8}}.near1{{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}}.near1 div{{flex:1 1 150px;border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.45}}.near1 b{{display:block;font-size:19px}}.near1 .m{{background:#e3f0ff;color:#0d4f9e;border:2px solid #4d94e0}}.near1 .p{{background:#e8f6ec;color:#176b39;border:2px solid #57b277}}#pbk{{font:inherit;font-size:13px;border:1px solid #cdbdeb;background:#fff;color:#5a32a3;border-radius:8px;padding:5px 10px;cursor:pointer}}.sm{{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px;margin:6px 0 8px}}.sm div{{border:1px solid #e3dcf3;border-radius:9px;padding:5px 8px;background:#fcfaff}}.sm small{{display:block;color:#777;font-size:11.5px}}.sm b{{font-size:13.5px}}.sm2{{background:#f0f9f2;border:1px solid #b9dfc4;border-radius:9px;padding:7px 10px;font-size:13.5px;line-height:1.6;margin:6px 0}}.nw{{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}}.rdw{{flex:1 1 250px;max-width:340px;margin:0 auto}}.rdw:empty{{display:none}}.rt{{min-height:20px;text-align:center;font-size:13px;color:#c05e00;font-weight:700}}.rp{{cursor:pointer}}.rp.s circle{{fill:#ffe2bd;stroke:#ef7d00;stroke-width:2.5}}.nl{{flex:2 1 290px}}.nl h4{{margin:9px 0 2px;font-size:13.5px;color:#5a32a3}}.nl>div{{display:flex;gap:7px;align-items:baseline;padding:5px 3px;border-bottom:1px solid #f0eef6;font-size:13.5px}}.nl>div.s{{background:#fff4e5}}.nl i{{font-style:normal}}.nl span{{flex:1}}.nl small{{color:#777;font-size:11.5px}}.nl b{{white-space:nowrap}}.nl b.n5{{color:#1e8449}}.nl>div>small{{min-width:70px;text-align:right}}.gm{{margin:10px 0 6px;border:1px solid #e3dcf3;border-radius:10px;overflow:hidden;background:#eee}}.gm iframe{{display:block;width:100%;height:300px;border:0}}.gb{{display:block;text-align:center;background:#5a32a3;color:#fff!important;text-decoration:none;border-radius:10px;padding:10px;font-weight:700;font-size:14px}}td.pc{{color:#5a32a3;text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-weight:700}}#pm{{position:fixed;inset:0;background:rgba(20,15,35,.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:12px}}#pm[hidden]{{display:none}}.pmb{{background:#fff;border-radius:14px;padding:12px;width:100%;max-width:820px;max-height:88vh;overflow:auto;position:relative;box-sizing:border-box;overscroll-behavior:contain}}#pmx{{position:sticky;top:0;float:right;z-index:3;font:inherit;font-size:16px;width:36px;height:36px;border:0;border-radius:50%;background:#f0ebfb;color:#5a32a3;cursor:pointer}}#pmc h3{{margin:4px 0 8px}}#pjt td:first-child,#pjt td:nth-child(2){{white-space:normal;text-align:left;min-width:84px}}#pjt th:nth-child(2){{text-align:left}}.pie{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0 10px}}.pie svg{{width:210px;flex:0 0 210px;margin:0 auto}}.pie .pl{{flex:1 1 260px;font-size:13px}}.pl div{{display:flex;gap:7px;align-items:baseline;padding:3px 0;border-bottom:1px solid #f0eef6}}.pl i{{flex:0 0 11px;height:11px;border-radius:3px}}.pl span{{flex:1}}.pl b{{min-width:46px;text-align:right}}.pl small{{color:#777;min-width:92px;text-align:right}}#stt td small{{color:#666;font-size:11.5px}}#stt tr.star td{{background:#f0f9f2}}#stt td:first-child{{font-weight:600;color:#5a32a3;cursor:pointer}}.cb{{font:inherit;font-size:13px;line-height:1.5;border:1px solid #cdbdeb;background:#fff;color:#5a32a3;border-radius:8px;padding:4px 10px;margin:0 6px 5px 0;cursor:pointer}}.cb.on{{background:#5a32a3;color:#fff;border-color:#5a32a3}}.ar{{font-size:11px;color:#888;margin:0 6px 0 2px}}.no{{font-size:12.5px;color:#999}}#ct td[data-tag]::after{{content:attr(data-tag);display:inline-block;margin-left:5px;font-size:10.5px;font-weight:700;border-radius:6px;padding:0 5px}}#ct td[data-tk=g]::after{{background:#1e8449;color:#fff}}#ct td[data-tk=o]::after{{background:#ffe3c2;color:#8a4a00}}.alg{{border-color:#ef7d00;background:#fffaf3}}.alg .alh{{background:#ef7d00}}.alg .als{{color:#8a4a00}}.stg{{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 0}}.al .stg{{margin:9px 14px 0}}.stg span{{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid #c9ced6;color:#8a909a;background:#fff}}.stg .on{{font-weight:700;color:#fff;border-color:transparent}}.stg .s1{{background:#6b7280}}.stg .s2{{background:#ef7d00}}.stg .s3{{background:#e60000}}
 .bt tr.hl td{{background:#fff0f0;font-weight:700}}
 td{{-webkit-tap-highlight-color:transparent}}tr.pk>td{{background:#fff3c4!important}}@media(hover:hover){{table tr:not(.pk):hover>td{{background:#faf6e6}}}}
 .rlow{{display:inline-block;background:#e60000;color:#fff;font-weight:700;font-size:12.5px;border-radius:8px;padding:2px 8px;margin:2px 0}}.k>div.lowk{{border:2px solid #e60000}}.k div>small{{display:block}}
@@ -1593,11 +1843,36 @@ function pieH(key,y){{const a=(PS.pie[key]||[])[y];if(!a||!a[0])return "<div cla
  let g=0,s="";const pt=(t,r)=>(105+r*Math.sin(t*6.283185)).toFixed(1)+" "+(105-r*Math.cos(t*6.283185)).toFixed(1);
  L.forEach((x,i)=>{{const f=x[1]/T,m=g+f/2;s+=f>.9999?"<circle data-i="+i+" cx=105 cy=105 r=100 fill='"+x[3]+"'/>":"<path data-i="+i+" d='M105 105L"+pt(g,100)+"A100 100 0 "+(f>.5?1:0)+" 1 "+pt(g+f,100)+"Z' fill='"+x[3]+"' stroke='#fff' stroke-width=1.5></path>";if(f>=.06){{const q=pt(m,68).split(" ");s+="<text x="+q[0]+" y="+(+q[1]+4)+" text-anchor=middle font-size=12 font-weight=700 pointer-events=none fill='"+(x[3]=="#c9c9d3"?"#333":"#fff")+"'>"+(f*100).toFixed(0)+"%</text>"}}g+=f}});
  return "<div class=tip data-b='"+T.toLocaleString()+" 戶・"+C+" 案・"+nb+" 家建商'>"+T.toLocaleString()+" 戶・"+C+" 案・"+nb+" 家建商</div><div class=pie><svg viewBox='0 0 210 210' role=img aria-label=建商佔比>"+s+"</svg><div class=pl>"+L.map((x,i)=>"<div data-i="+i+" data-t='<b style=&quot;color:"+(x[3]=="#c9c9d3"?"#555":x[3])+"&quot;>"+esc(esc(x[0]))+"</b> "+(x[1]/T*100).toFixed(1)+"%・"+x[1].toLocaleString()+" 戶・"+x[2]+" 案'><i style='background:"+x[3]+"'></i><span>"+esc(x[0])+"</span><b>"+(x[1]/T*100).toFixed(1)+"%</b><small>"+x[1].toLocaleString()+" 戶・"+x[2]+" 案</small></div>").join("")+"<div><i></i><span>合計</span><b></b><small>"+T.toLocaleString()+" 戶・"+C+" 案</small></div></div></div>"}}
-function showPJ(c,d,y0){{if(!PS)return;const src=PS.pj[c]||{{}};let r=d?(src[d]||[]).map(x=>[...x,d]):Object.keys(src).flatMap(k=>src[k].map(x=>[...x,k]));r.sort((a,b)=>b[2]-a[2]||b[3]-a[3]);const all=r.length,key=d?c+"|"+d:c;r=r.slice(0,100);
+let NR=window.NEAR0||null;function near(){{return NR?Promise.resolve(NR):fetch("near.json").then(r=>r.ok?r.json():null).then(j=>NR=j).catch(()=>null)}}
+const mt=x=>x<1000?x.toLocaleString()+" 公尺":(x/1000).toFixed(1)+" 公里";
+function radar(o,K){{const R=150,mx=1000,g=o.g,kx=111320*Math.cos(g[0]*Math.PI/180);let h="<svg viewBox='-170 -165 340 330' role=img aria-label=周邊方位圖>";[1000,500].forEach(m=>{{const r=m/mx*R;h+="<circle r="+r+" fill='"+(m==500?"#efe9fb":"#f8f5fe")+"' stroke='#cdbdeb' stroke-dasharray='4 3'/><text y="+(-r+12)+" text-anchor=middle font-size=10 fill='#8a7bb0'>"+m+" 公尺</text>"}});
+ h+="<text y=-155 text-anchor=middle font-size=10 fill='#888'>北</text>";let near=0;o.n.forEach((x,i)=>{{if(x[2]>1000)return;near++;const a=(x[4]-g[1])*kx/mx*R,b=-(x[3]-g[0])*110950/mx*R;h+="<g class=rp data-i="+i+" transform='translate("+a.toFixed(1)+","+b.toFixed(1)+")'><circle r=12 fill='#fff' stroke='#5a32a3'/><text text-anchor=middle y=5 font-size=13>"+K[x[0]][1]+"</text></g>"}});
+ return near?h+"<circle r=6 fill='#d32f2f' stroke='#fff' stroke-width=2 /></svg>":""}}
+function showSite(c,d,x,y0){{const D2=d||x[8],q=x[0].replace(/[?？]/g,"")+" "+c+D2,m=document.getElementById("pmc");
+ const top="<button type=button id=pbk>← 回建案清單</button><h3>📍 "+esc(x[0])+"</h3><div class=sm><div><small>位置</small><b>"+esc(c+D2)+"</b></div><div><small>建商</small><b>"+(x[1]<0?"—":esc(PS.B[x[1]]))+"</b></div><div><small>近一年單價</small><b>"+(x[4]==null?"—":x[4].toFixed(1)+" 萬/坪")+"</b></div><div><small>近一年總價</small><b>"+(x[5]==null?"—":x[5].toLocaleString()+" 萬")+"</b></div><div><small>近一年成交</small><b>"+x[3]+" 筆</b></div><div><small>總戶數</small><b>"+(x[6]==null?"—":x[6].toLocaleString()+" 戶")+"</b></div></div>";
+ const gm=(o)=>{{const p=o&&o.g[2]!=2?o.g[0]+","+o.g[1]:q+(o&&o.l?" "+o.l:""),e=encodeURIComponent(p);return "<div class=gm><iframe title='Google 地圖' loading=lazy referrerpolicy=no-referrer-when-downgrade src='https://maps.google.com/maps?q="+e+"&z=16&hl=zh-TW&output=embed'></iframe></div><a class=gb target=_blank rel=noopener href='https://www.google.com/maps/search/?api=1&query="+e+"'>🗺 用 Google 地圖打開"+(o&&o.g[2]!=2?"(基地位置)":"(用案名搜尋)")+"</a>"}};
+ m.innerHTML=top+"<div id=nb class=hint>讀取周邊資料…</div>";m.parentNode.scrollTop=0;document.getElementById("pbk").onclick=()=>showPJ(c,d,y0);
+ near().then(N=>{{const o=N&&N.p[x[7]],nb=document.getElementById("nb");if(!nb)return;nb.className="";
+  if(!o){{nb.innerHTML="<div class=nt><b>還沒有這個建案的座標</b>,所以算不出周邊距離。"+(x[1]<0?"備查資料裡找不到同名建案,沒有地號可以定位。":"地號和路名都還查不到,之後更新會再試。")+"可以先看 Google 地圖。</div>"+gm(null);return}}
+  const K=N.k,ap=o.g[2]==2,wk=v=>v>3000?"":"<small>走路約 "+Math.max(1,Math.round(v*1.3/80))+" 分</small>",G=[["🚇 交通",["mrt","tra","hsr"]],["🌳 公園",["park"]],["🏫 學校",["ele","jun","sen","uni"]],["🏬 商場、超市、超商",["mall","px","sup","conv"]]],id=k=>K.findIndex(z=>z[0]==k),ct=k=>o.c[id(k)]||0;
+  const lack=G.flatMap(g=>g[1]).filter(k=>!N.have.includes(k)).map(k=>K[id(k)][2]);
+  nb.innerHTML=(ap?"<div class=nt style='background:#fff4e5;border-color:#ef7d00'><b>⚠️ 位置是用「"+esc(o.l)+"」路名估的</b>,可能差幾百公尺,下面的距離只能當大概。</div>":"")
+  +(()=>{{const a=n1k(o,N,"mrt"),b=n1k(o,N,"park"),y=ap?"約 ":"";return a||b?"<div class=near1>"+(a?"<div class=m>🔔 1 公里內有捷運<b>🚇 "+y+km(a[2],y)+"</b>"+esc(a[1])+"</div>":"")+(b?"<div class=p>🔔 1 公里內有公園<b>🌳 "+y+km(b[2],y)+"</b>"+esc(b[1])+"</div>":"")+"</div>":""}})()
+  +"<div class=sm2><b>500 公尺內</b> 超商 "+ct("conv")+" 家・全聯 "+ct("px")+" 家・公園 "+ct("park")+" 個"+(N.have.includes("ele")?"・學校 "+(ct("ele")+ct("jun")+ct("sen")+ct("uni"))+" 所":"")+"・捷運站 "+ct("mrt")+" 站</div>"
+  +"<div class=nw><div class=rdw>"+radar(o,K)+"<div class=rt></div></div><div class=nl>"+G.map(g=>{{const L=o.n.map((v,i)=>[v,i]).filter(z=>g[1].includes(K[z[0][0]][0]));return L.length?"<h4>"+g[0]+"</h4>"+L.map(([v,i])=>"<div data-i="+i+"><i>"+K[v[0]][1]+"</i><span><small>"+K[v[0]][2]+"</small> "+esc(v[1])+"</span><b"+(v[2]<=500?" class=n5":"")+">"+(ap?"約 "+km(v[2],1):mt(v[2]))+"</b>"+wk(v[2])+"</div>").join(""):""}}).join("")+"</div></div>"+(lack.length?"<div class=nt>⏳ "+lack.join("、")+"的資料還沒抓到,執行 House dashboard 後補上。</div>":"")+gm(o)
+  +"<div class=nt>距離是<b>直線距離</b>,實際走路會更遠;走路時間用直線距離 × 1.3、每分鐘 80 公尺估算。每一類列出最近的,20 公里內沒有就不列。"+(ap?"":o.g[2]==3?"位置取自實價登錄的路口或門牌,可能差幾十到一百多公尺。":"位置取自備查的第一筆地號,大基地可能差幾十公尺。")+"<br>周邊設施 © OpenStreetMap 貢獻者"+(N.d?"("+N.d.replaceAll("-","/")+")":"")+",由志工維護,可能有漏或已歇業,看屋前請再確認。</div>";
+  const li=[...nb.querySelectorAll(".nl [data-i]")],pt=[...nb.querySelectorAll(".rp")],rt=nb.querySelector(".rt"),hi=i=>{{li.concat(pt).forEach(z=>z.classList.toggle("s",z.dataset.i==i));const v=o.n[i];if(rt&&v)rt.textContent=K[v[0]][2]+" "+v[1]+" "+(ap?"約 "+km(v[2],1):mt(v[2]))}};li.concat(pt).forEach(z=>{{z.addEventListener("mouseover",()=>hi(z.dataset.i));z.addEventListener("click",()=>hi(z.dataset.i))}})}})}}
+const km=(v,e)=>(e?Math.max(.1,v/1000).toFixed(1):v<995?(v/1000).toFixed(2):(v/1000).toFixed(1))+" 公里";
+function n1k(o,N,k){{const z=N.k.findIndex(a=>a[0]==k),v=o&&o.n.find(a=>a[0]==z);return v&&v[2]<=1000?v:null}}
+function tags(x,N){{const o=N&&N.p[x[7]];if(!o)return "";const a=n1k(o,N,"mrt"),b=n1k(o,N,"park"),y=o.g[2]==2?"約 ":"";return (a?"<span class='tg1 m' title='"+esc(a[1])+"'>🚇 捷運 "+y+km(a[2],y)+"</span>":"")+(b?"<span class='tg1 p' title='"+esc(b[1])+"'>🌳 公園 "+y+km(b[2],y)+"</span>":"")}}
+function showPJ(c,d,y0){{if(!PS)return;const src=PS.pj[c]||{{}};let r=d?(src[d]||[]).map(x=>[...x,d]):Object.keys(src).flatMap(k=>src[k].map(x=>[...x,k]));r.sort((a,b)=>b[2]-a[2]||b[3]-a[3]);const all=r.length,key=d?c+"|"+d:c,R0=r;r=r.slice(0,100);
  let h="<h3>🏗 "+esc(c+(d||""))+" 預售建案</h3>";
  if(PS.pie[key])h+="<b style='font-size:14px'>建商推案佔比(依戶數)</b> <div class=md id=pmy><span data-y=0>近一年</span><span data-y=1 class=on>2021 年 7 月至今</span></div><div id=pmp>"+pieH(key,1)+"</div>";
- h+=all?"<b style='font-size:14px'>近一年有成交的建案 "+all+" 個</b>"+(all>100?"<small>(列出成交最多的 100 個)</small>":"")+"<div class=w><table class=st id=pjt><tr><th>案名</th><th>建商</th>"+(d?"":"<th>區</th>")+"<th>"+PS.lq+" 成交</th><th>近一年成交</th><th>單價(萬/坪)</th><th>總價(萬)</th><th>總戶數</th></tr>"+r.map(x=>"<tr><td>"+esc(x[0])+"</td><td>"+(x[1]<0?"<small style='color:#999'>"+(PS.pie[c]?"查不到":"待抓取")+"</small>":esc(PS.B[x[1]]))+"</td>"+(d?"":"<td>"+esc(x[7])+"</td>")+nm(x[2])+nm(x[3])+nm(x[4],1)+nm(x[5])+nm(x[6])+"</tr>").join("")+"</table></div><div class=nt>單價、總價是近一年成交的中位數,含車位。成交看實價登錄,已解約的不算;總戶數是建商申報備查的戶數。按表頭可排序。</div>":(Object.keys(PS.pj).length<20&&!PS.pj[c]?"<div class=nt style='background:#fff4e5;border-color:#ef7d00;font-size:14px'><b>⏳ "+esc(c)+"的案名、建商和價格還沒抓到</b><br>執行 House dashboard 後,這裡就會列出建案名單和建商圓餅圖。</div>":"<div class=nt>近一年沒有預售成交。</div>");
- const m=document.getElementById("pm");if(innerHeight>screen.height*1.3){{m.style.alignItems="flex-start";m.style.paddingTop=Math.max(12,(y0||200)-160)+"px";m.firstChild.style.maxHeight="none"}}document.getElementById("pmc").innerHTML=h;m.hidden=false;pmFit();m.firstChild.scrollTop=0;document.body.style.overflow="hidden";const t=document.getElementById("pjt");if(t)sortable(t);const y=document.getElementById("pmy");if(y)seg(y,b=>document.getElementById("pmp").innerHTML=pieH(key,+b.dataset.y));document.getElementById("pmx").focus()}}
+ h+=all?"<b style='font-size:14px'>近一年有成交的建案 "+all+" 個</b> <span class=hint>👉 點案名看地圖和周邊距離</span>"+(all>100?"<small>(列出成交最多的 100 個)</small>":"")+"<div class=md id=pjf hidden><span data-f=0 class=on>全部</span><span data-f=1>🚇 1 公里內有捷運</span><span data-f=2>🌳 1 公里內有公園</span></div><div id=pjl></div>"+"<div class=nt>單價、總價是近一年成交的中位數,含車位。成交看實價登錄,已解約的不算;總戶數是建商申報備查的戶數。按表頭可排序。</div>":(Object.keys(PS.pj).length<20&&!PS.pj[c]?"<div class=nt style='background:#fff4e5;border-color:#ef7d00;font-size:14px'><b>⏳ "+esc(c)+"的案名、建商和價格還沒抓到</b><br>執行 House dashboard 後,這裡就會列出建案名單和建商圓餅圖。</div>":"<div class=nt>近一年沒有預售成交。</div>");
+ const m=document.getElementById("pm");if(innerHeight>screen.height*1.3){{m.style.alignItems="flex-start";m.style.paddingTop=Math.max(12,(y0||200)-160)+"px";m.firstChild.style.maxHeight="none"}}document.getElementById("pmc").innerHTML=h;m.hidden=false;pmFit();m.firstChild.scrollTop=0;document.body.style.overflow="hidden";const pl=document.getElementById("pjl");let NN=null;const dl=f=>{{r=(f==1?R0.filter(x=>NN.p[x[7]]&&n1k(NN.p[x[7]],NN,"mrt")):f==2?R0.filter(x=>NN.p[x[7]]&&n1k(NN.p[x[7]],NN,"park")):R0).slice(0,100);
+  pl.innerHTML=(f?"<div class=hint>符合 "+r.length+(r.length==100?" 個以上":" 個")+"</div>":"")+(r.length?"<div class=w><table class=st id=pjt><tr><th>案名</th><th>建商</th>"+(d?"":"<th>區</th>")+"<th>"+PS.lq+" 成交</th><th>近一年成交</th><th>單價(萬/坪)</th><th>總價(萬)</th><th>總戶數</th></tr>"+r.map((x,i)=>"<tr><td class=pn data-i="+i+"><u>"+esc(x[0])+"</u>"+tags(x,NN)+"</td><td>"+(x[1]<0?"<small style='color:#999'>"+(PS.pie[c]?"查不到":"待抓取")+"</small>":esc(PS.B[x[1]]))+"</td>"+(d?"":"<td>"+esc(x[8])+"</td>")+nm(x[2])+nm(x[3])+nm(x[4],1)+nm(x[5])+nm(x[6])+"</tr>").join("")+"</table></div>":"<div class=nt>沒有符合的建案</div>");
+  const t=document.getElementById("pjt");if(t){{sortable(t);t.querySelectorAll("td.pn").forEach(z=>z.onclick=()=>showSite(c,d,r[+z.dataset.i],y0))}}}};
+ if(pl){{dl(0);near().then(N=>{{if(!N||!pl.isConnected||!R0.some(x=>N.p[x[7]]))return;NN=N;dl(0);const f=document.getElementById("pjf");f.hidden=false;seg(f,b=>dl(+b.dataset.f))}})}}const y=document.getElementById("pmy");if(y)seg(y,b=>document.getElementById("pmp").innerHTML=pieH(key,+b.dataset.y));document.getElementById("pmx").focus()}}
 function pmFit(){{const m=document.getElementById("pm"),v=window.visualViewport;if(m.hidden||!v||innerHeight>screen.height*1.3&&v.scale<1.05)return;m.style.inset="auto";m.style.left=v.offsetLeft+"px";m.style.top=v.offsetTop+"px";m.style.width=v.width+"px";m.style.height=v.height+"px";m.style.boxSizing="border-box";m.firstChild.style.maxHeight=(v.height-24)+"px"}}
 if(window.visualViewport)["resize","scroll"].forEach(t=>visualViewport.addEventListener(t,pmFit));
 (function(){{const m=document.getElementById("pm"),shut=()=>{{m.hidden=true;document.body.style.overflow=""}};document.getElementById("pmx").onclick=shut;m.addEventListener("click",e=>{{if(e.target==m)shut()}});document.addEventListener("keydown",e=>{{if(e.key=="Escape"&&!m.hidden)shut()}});
