@@ -1,4 +1,4 @@
-2026-12-26 19:32
+2026-12-26 19:52
   [house] 統計查詢網:要查 [2025, 2026]
   [house] 2025 年:12 個月
   [house] 2026 年:10 個月
@@ -12,3 +12,4 @@
   [house] 實價登錄 115S3:349 個鄉鎮市區
   [house] 實價登錄 115S2:236 個檔,例 ['a_lvr_land_a.csv', 'a_lvr_land_a_build.csv', 'a_lvr_land_a_land.csv', 'a_lvr_land_a_park.csv']
   [house] 實價登錄 115S2:342 個鄉鎮市區
+  [house] 房仲月報 173 列,末 3 列:[['更新日期︰', '11/30/2020'], ['#表', 'Sheet2'], ['#表', 'Sheet3']]
