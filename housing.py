@@ -476,6 +476,11 @@ def _matcher(rows):
     return f
 
 
+def _uid(c, r):
+    """備查編號;政府檔案約四成沒填,用 縣市+區+案名 代替"""
+    return r[5] or f"{c}{r[0]}{_norm(r[1])}"
+
+
 def _lot(t):
     m = re.match(r"\s*(.+?段(?:.{1,3}小段)?)\s*0*(\d+(?:-\d+)?)\s*地?號?", t or "")
     return (m.group(1).split("區")[-1] if "區" in m.group(1)[:4] else m.group(1), re.sub(r"-0+$", "", m.group(2))) if m else None
@@ -508,8 +513,8 @@ def fetch_geo(limit=1500):
         for d, dd in a.items():
             for n, v in dd.items():
                 r = f(d, n)
-                if r and len(r) >= 8 and r[5] and not fresh(geo.get(r[5])):
-                    x = todo.setdefault(r[5], [c, r, 0])
+                if r and len(r) >= 8 and not fresh(geo.get(_uid(c, r))):
+                    x = todo.setdefault(_uid(c, r), [c, r, 0])
                     x[2] += sum(q[0] for q in v.values())
     L = sorted(todo.items(), key=lambda x: (x[1][0] not in SIX, -x[1][2]))
     if not L:
@@ -1585,7 +1590,7 @@ def _presale():
                 av = lambda i, r: None if not (z := [(x[i], x[0]) for x in w if x[i] is not None]) else round(sum(a * b for a, b in z) / sum(b for _, b in z), r)
                 f = mf(d, n)
                 if f:
-                    uid = f[5] if len(f) >= 8 else ""
+                    uid = _uid(c, f) if len(f) >= 8 else ""
                     if uid:
                         used[uid] = f
                     f = (bid(f[2]), f[3], uid)
@@ -1880,6 +1885,7 @@ details.sub{{margin-top:8px}}details.sub summary{{cursor:pointer;font-size:13px;
 六都地政局、國泰房地產指數、591 新建案、內政部不動產服務業資訊系統(媒體報導)。以上是歷史統計,不是投資建議。</div>
 
 <script>
+const BAD=[];function run(f){{try{{f()}}catch(e){{console.error(e);BAD.push(String(e&&e.message||e));let b=document.getElementById("bad");if(!b){{b=document.createElement("div");b.id="bad";b.style.cssText="max-width:960px;margin:0 auto 12px;box-sizing:border-box;background:#fdecec;border:2px solid #d32f2f;border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.6";document.body.prepend(b)}}b.textContent="⚠️ 有 "+BAD.length+" 個區塊載入失敗,其他部分可以正常使用。請到 GitHub 重新執行一次 House dashboard;還是這樣的話,把這行拍給 Claude:"+BAD.join(" / ").slice(0,300)}}}}
 const D={js};
 const COL={{"全國":"#222","臺北市":"#c0392b","新北市":"#e67e22","桃園市":"#16a085","臺中市":"#2e86c1","臺南市":"#8e44ad","高雄市":"#b7950b"}};
 const on=new Set(["全國","臺北市","臺中市","高雄市"]);
@@ -1927,16 +1933,16 @@ function drawH(){{const svg=document.getElementById("hs"),rd=document.getElement
  rd.innerHTML=cb(n-1);hover(g,W,L,R,n,cb,rd)}}
 function chipsH(){{const hc=document.getElementById("hc");hc.innerHTML="";Object.keys(MODE=="o"?D.oh:D.h).forEach(c=>{{const s=document.createElement("span");s.textContent=c;s.style.borderColor=COL[c];s.style.color=COL[c];const zz=(D.st.m||{{}})[c];if(MODE=="o"&&MK[zz])s.innerHTML=esc(c)+" <b style='color:"+MK[zz][0]+";font-size:11px'>●"+MK[zz][1]+"</b>";
  if(!on.has(c))s.className="off";s.onclick=()=>{{on.has(c)?on.delete(c):on.add(c);s.className=on.has(c)?"":"off";drawH()}};hc.appendChild(s)}})}}
-document.querySelectorAll("#md span").forEach(b=>{{b.className=b.dataset.m==MODE?"on":"";b.onclick=()=>{{if(b.dataset.m=="o"&&!D.oq.length)return;MODE=b.dataset.m;document.querySelectorAll("#md span").forEach(x=>x.className=x==b?"on":"");chipsH();drawH()}}}});chipsH();drawH();
-(function(){{const svg=document.getElementById("vs"),W=WW,H=WW<600?260:280,L=44,R=40,T=10,B=24,v=D.v,n=v.length;
+document.querySelectorAll("#md span").forEach(b=>{{b.className=b.dataset.m==MODE?"on":"";b.onclick=()=>{{if(b.dataset.m=="o"&&!D.oq.length)return;MODE=b.dataset.m;document.querySelectorAll("#md span").forEach(x=>x.className=x==b?"on":"");run(()=>{{chipsH();drawH()}})}}}});run(()=>{{chipsH();drawH()}});
+run(function(){{const svg=document.getElementById("vs"),W=WW,H=WW<600?260:280,L=44,R=40,T=10,B=24,v=D.v,n=v.length;
  let sm=0;for(let i=11;i<n;i++){{let a=0;for(let j=i-11;j<=i;j++)a+=v[j][1];sm=Math.max(sm,a)}}const hi=Math.ceil(Math.max(...v.map(d=>d[1]),sm/10)/1e4)*1e4,X=i=>L+i*(W-L-R)/(n-1),Y=x=>T+(hi-x)/hi*(H-T-B);axis(svg,W,H,L,R,T,B,0,hi,x=>(x/1e4).toFixed(0)+"萬",hi/1e4);
  const bw=Math.max(1,(W-L-R)/n-1.2);v.forEach((d,i)=>{{el("rect",{{x:X(i)-bw/2,y:Y(d[1]),width:bw,height:H-B-Y(d[1]),fill:"#b9a6e3"}},svg);
   if(d[0].endsWith("-01")){{const t=el("text",{{x:X(i),y:H-6,"font-size":10,fill:"#888","text-anchor":"middle"}},svg);t.textContent=d[0].slice(2,4)}}}});
  const s=[];for(let i=11;i<n;i++){{let a=0;for(let j=i-11;j<=i;j++)a+=v[j][1];s.push([i,a])}};const hi2=hi*10,Y2=x=>T+(hi2-x)/hi2*(H-T-B);
  el("polyline",{{points:s.map(([i,a])=>X(i).toFixed(1)+","+Y2(a).toFixed(1)).join(" "),fill:"none",stroke:"#5a32a3","stroke-width":2.2}},svg);
  Array.from({{length:hi/1e4}},(_,k)=>(k+1)*1e5).forEach(x=>{{const t=el("text",{{x:W-R+4,y:Y2(x)+3,"font-size":10,fill:"#5a32a3"}},svg);t.textContent=(x/1e4)+"萬"}});
- const S=Object.fromEntries(s),VM={{}};let vp=-99;(D.vm||[]).forEach(([k,z],j)=>{{const i=v.findIndex(d=>d[0]==k);if(i<0)return;VM[i]=z;const y=S[i]?Y2(S[i]):Y(v[i][1]);vmk(svg,X(i),y,z);const last=j==D.vm.length-1;if(last||X(i)-vp>(WW<600?70:58)&&X(n-1)-X(i)>70){{vp=X(i);const t=el("text",{{x:Math.min(X(i),W-R-26),y:y-12,"font-size":10.5,"font-weight":700,fill:VK[z][0],"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke","pointer-events":"none"}},svg);t.textContent=VK[z][1]+(last&&z=="o"?"(觀察)":"")}}}});hover(svg,W,L,R,n,i=>"<b>"+v[i][0].replace("-","/")+"</b> 當月 "+v[i][1].toLocaleString()+" 棟"+(S[i]?"　近 12 月合計 "+(S[i]/1e4).toFixed(1)+" 萬棟":"")+vmT(VM[i]),document.getElementById("vr"))}})();
-(function(){{const svg=document.getElementById("ks");if(!svg)return;const rd=document.getElementById("kr"),b=D.bk,n=b.length,W=WW,m=WW<600,L=36,R=12,T=16,H1=m?200:230,T4=T+H1+28,H4=m?92:104,T2=T4+H4+28,H2=m?74:84,T3=T2+H2+28,H3=m?54:64,H=T3+H3+20;
+ const S=Object.fromEntries(s),VM={{}};let vp=-99;(D.vm||[]).forEach(([k,z],j)=>{{const i=v.findIndex(d=>d[0]==k);if(i<0)return;VM[i]=z;const y=S[i]?Y2(S[i]):Y(v[i][1]);vmk(svg,X(i),y,z);const last=j==D.vm.length-1;if(last||X(i)-vp>(WW<600?70:58)&&X(n-1)-X(i)>70){{vp=X(i);const t=el("text",{{x:Math.min(X(i),W-R-26),y:y-12,"font-size":10.5,"font-weight":700,fill:VK[z][0],"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke","pointer-events":"none"}},svg);t.textContent=VK[z][1]+(last&&z=="o"?"(觀察)":"")}}}});hover(svg,W,L,R,n,i=>"<b>"+v[i][0].replace("-","/")+"</b> 當月 "+v[i][1].toLocaleString()+" 棟"+(S[i]?"　近 12 月合計 "+(S[i]/1e4).toFixed(1)+" 萬棟":"")+vmT(VM[i]),document.getElementById("vr"))}});
+run(function(){{const svg=document.getElementById("ks");if(!svg)return;const rd=document.getElementById("kr"),b=D.bk,n=b.length,W=WW,m=WW<600,L=36,R=12,T=16,H1=m?200:230,T4=T+H1+28,H4=m?92:104,T2=T4+H4+28,H2=m?74:84,T3=T2+H2+28,H3=m?54:64,H=T3+H3+20;
  svg.setAttribute("viewBox","0 0 "+W+" "+H);const X=i=>L+i*(W-L-R)/(n-1),hw=(W-L-R)/(n-1)/2,PU="#5a32a3",OR="#e67e22";
  const all=[];b.forEach(r=>[r[1],r[3],r[11]].forEach(v=>v!=null&&all.push(v)));const lo=Math.floor(Math.min(...all)/5)*5,hi=Math.ceil(Math.max(...all)/5)*5,Y=v=>T+(hi-v)/(hi-lo)*H1;
  const mx=Math.ceil(Math.max(...b.map(r=>Math.abs(r[2]||0)))),Y2=v=>T2+(mx-v)/(2*mx)*H2,xm=Math.ceil(Math.max(...b.map(r=>r[5]||0))/100)*100,Y3=v=>T3+(1-v/xm)*H3;
@@ -1960,8 +1966,8 @@ document.querySelectorAll("#md span").forEach(b=>{{b.className=b.dataset.m==MODE
  {{const vb=[];b.forEach((r,i)=>r[14]&&vb.push([i,r[14]]));vb.forEach(([i,z])=>{{const v=b[i][13],y=Y4(v)+(v<0?10:-10);vmk(svg,X(i),Math.max(T4-2,Math.min(T4+H4+2,y)),z)}});let px=-99;vb.forEach(([i,z],k)=>{{const last=k==vb.length-1;if(!last&&(m||X(i)-px<46||vb[k+1]&&X(vb[vb.length-1][0])-X(i)<60))return;px=X(i);const v=b[i][13],y=Y4(v)+(v<0?25:-18),t=tx(last?Math.min(X(i),W-R-24):X(i),Math.max(T4+8,Math.min(T4+H4+13,y)),VK[z][1]+(last&&z=="o"?"(觀察)":""),{{fill:VK[z][0],"font-size":10.5,"font-weight":700,"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke"}})}})}}
  const sg=v=>(v>0?"+":"")+v.toFixed(1)+"%",pr=b.map((r,i)=>b.slice(Math.floor(i/4)*4,Math.floor(i/4)*4+4).map(z=>z[3]).find(v=>v!=null));
  const cb=i=>{{const r=b[i];return "<b>"+r[0]+"</b> <span style='color:"+PU+"'>"+r[4].toLocaleString()+" 家"+(r[1]==null?"":",年增 "+sg(r[1]))+"</span>"+(r[2]!=null?"　<span style='color:"+(r[2]<0?"#2e9e5b":"#d9534f")+"'>季增 "+sg(r[2])+"</span>":"")+(r[5]!=null?"　<span style='color:#5f6b7e'>"+(r[9]?"本季到目前":"")+"退會 "+r[5]+" 家</span>":"")+(r[3]!=null?"　<span style='color:"+OR+"'>房價年增 "+sg(r[3])+"</span>":pr[i]!=null&&+r[0].slice(0,4)<2021?"　<span style='color:"+OR+"'>房價全年 "+sg(pr[i])+"</span>":"")+(r[12]?" <b style='color:"+MK[r[12]][0]+"'>■ "+{{r:"在跌",o:"觀察",g:"止穩"}}[r[12]]+"</b>":"")+(r[11]!=null?"　<span style='color:#b8722a'>實價登錄 "+sg(r[11])+"</span>":"")+(r[13]!=null?"　<span style='color:#3a6ea5'>成交量年增 "+sg(r[13])+"</span>"+vmT(r[14]):"")+(r[6]?" <b style='color:#ef7d00'>○ 季增轉正</b>":"")+(r[10]?" <b style='color:#1e8449'>● 回穩</b>":"")+(r[7]?" <b style='color:#e60000'>● 年增轉正(確認)</b>":"")}};
- rd.innerHTML=cb(n-1);hover(svg,W,L,R,n,cb,rd)}})();
-(function(){{const S=D.st;if(!S||!S.c)return;const svg0=document.getElementById("msv");let cur=svg0;const PU="#5a32a3",OR="#e67e22",GR="#1e8449";
+ rd.innerHTML=cb(n-1);hover(svg,W,L,R,n,cb,rd)}});
+run(function(){{const S=D.st;if(!S||!S.c)return;const svg0=document.getElementById("msv");let cur=svg0;const PU="#5a32a3",OR="#e67e22",GR="#1e8449";
  function list(c){{const o=document.getElementById("dl"),a=(S.t||{{}})[c]||[];if(!a.length){{o.innerHTML="<div class=nt>"+esc(c)+"各鄉鎮市區每季成交太少,不判斷。</div>";return}}
   const G=[["g","🟢 回穩或已轉正","#176b39"],["o","🟠 待觀察(比最深時好,但還跌超過 5%)","#c05e00"],["r","🔻 還在跌","#a61b1b"],["n","上漲或小跌","#555"]];
   o.innerHTML="<h3 style='margin-top:12px'>🏘 "+esc(c)+"各鄉鎮市區價格</h3><div class=sl>"+G.map(g=>{{const r=a.filter(x=>x[1]==g[0]);return r.length?"<div><b style='color:"+g[2]+"'>"+g[1]+"</b>"+r.map(x=>"<button type=button class='cb db' data-t='"+esc(x[0])+"'>"+esc(x[0])+(x[6]?"＊":"")+" <small>"+esc(x[3])+"</small></button>").join("")+"</div>":""}}).join("")+"</div><div class=hint>👉 點一個區看走勢,再點一次回到縣市。＊每季成交不到 50 筆,跳動大,參考就好</div>";
@@ -1982,7 +1988,7 @@ document.querySelectorAll("#md span").forEach(b=>{{b.className=b.dataset.m==MODE
  const open=(c,at)=>{{at.after(box);box.hidden=false;OC=c;draw(c);const r=box.getBoundingClientRect();if(r.top<0||r.top>innerHeight*.45)box.scrollIntoView({{behavior:"smooth",block:"start"}})}};
  document.querySelectorAll("#stc .cb[data-c]").forEach(b=>b.onclick=()=>{{if(OC==b.dataset.c)return shut();document.querySelectorAll("#stt tr.pk").forEach(x=>x.classList.remove("pk"));open(b.dataset.c,b.parentNode)}});
  document.querySelectorAll("#stt tr[data-c]").forEach(t=>t.addEventListener("click",()=>{{if(OC==t.dataset.c){{shut();t.classList.add("pk")}}else open(t.dataset.c,home)}}));
- document.getElementById("mx").onclick=()=>{{const g=box.previousElementSibling;shut();if(g&&g.getBoundingClientRect().top<0)g.scrollIntoView({{block:"center"}})}}}})();
+ document.getElementById("mx").onclick=()=>{{const g=box.previousElementSibling;shut();if(g&&g.getBoundingClientRect().top<0)g.scrollIntoView({{block:"center"}})}}}});
 function esc(t){{return String(t).replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}})[c])}}
 function pc(v){{return v==null?"<td data-v=''>—</td>":"<td data-v='"+v+"' class="+(v>0?"up":v<0?"dn":"")+">"+(v>0?"+":"")+v.toFixed(1)+"%</td>"}}
 function nm(v,d){{return "<td data-v='"+(v==null?"":v)+"'>"+(v==null?"—":(d?v.toFixed(d):v.toLocaleString()))+"</td>"}}
@@ -2044,7 +2050,7 @@ function showPJ(c,d,y0){{if(!PS)return;const src=PS.pj[c]||{{}};let r=d?(src[d]|
 function pmTall(){{let f=false;try{{f=window.self!==window.top}}catch(e){{f=true}}return f&&innerHeight>screen.height*1.6}}
 function pmFit(){{const m=document.getElementById("pm"),v=window.visualViewport;if(m.hidden||!v||pmTall())return;m.style.inset="auto";m.style.left=v.offsetLeft+"px";m.style.top=v.offsetTop+"px";m.style.width=v.width+"px";m.style.height=v.height+"px";m.style.boxSizing="border-box";m.firstChild.style.maxHeight=(v.height-24)+"px"}}
 if(window.visualViewport)["resize","scroll"].forEach(t=>visualViewport.addEventListener(t,pmFit));
-(function(){{const m=document.getElementById("pm"),shut=()=>{{m.hidden=true;document.body.style.overflow=""}};document.getElementById("pmx").onclick=shut;m.addEventListener("click",e=>{{if(e.target==m)shut()}});document.addEventListener("keydown",e=>{{if(e.key=="Escape"&&!m.hidden)shut()}});
+run(function(){{const m=document.getElementById("pm"),shut=()=>{{m.hidden=true;document.body.style.overflow=""}};document.getElementById("pmx").onclick=shut;m.addEventListener("click",e=>{{if(e.target==m)shut()}});document.addEventListener("keydown",e=>{{if(e.key=="Escape"&&!m.hidden)shut()}});
  if(!PS){{["psc","tpc","bdc"].forEach(i=>document.getElementById(i).hidden=true);return}}
  const miss=Object.keys(PS.p).filter(k=>!PS.p[k].some(x=>x!=null)),hp=!miss.length,off=new Set(["新北市","臺南市"]);let M=hp?"p":"n";const all=Object.keys(PS.n),sh=PS.q.indexOf("2021Q3"),dr=()=>{{const S={{}};all.filter(k=>!off.has(k)).forEach(k=>S[k]=PS[M][k]);const w=document.getElementById("psw");w.hidden=!(M=="p"&&miss.length);w.innerHTML="<b>⏳ "+miss.join("、")+"的預售單價還沒抓到</b>,所以圖上沒有線。執行 House dashboard 後就會補上。";if(M=="p")miss.forEach(k=>delete S[k]);lines("pss","psr",PS.q,S,COL,M=="p"?f1:x=>f0(x)+" 筆",M=="p",sh)}};
  all.forEach(k=>{{const s=document.createElement("span");s.textContent=k;s.style.borderColor=s.style.color=COL[k];s.className=off.has(k)?"off":"";s.onclick=()=>{{off.has(k)?off.delete(k):off.add(k);s.className=off.has(k)?"off":"";dr()}};document.getElementById("pch").appendChild(s)}});
@@ -2053,17 +2059,17 @@ if(window.visualViewport)["resize","scroll"].forEach(t=>visualViewport.addEventL
  document.getElementById("tpt").innerHTML="<tr><th>縣市</th><th>名次</th><th>區</th>"+(anyh?"<th>推案戶數</th><th>案數</th>":"")+"<th>佔全市</th><th>近一年成交</th><th>單價(萬/坪)</th></tr>"+ct.map(c=>PS.top[c].r.map((r,i)=>"<tr>"+(i?"<td></td>":"<td><b style='color:"+COL[c]+"'>"+c+"</b></td>")+"<td>"+["🥇","🥈","🥉"][i]+"</td><td class=pc data-c="+c+" data-d='"+esc(r[0])+"'>"+esc(r[0])+"</td>"+(anyh?nm(r[1])+nm(r[2]):"")+"<td>"+(((PS.top[c].h?r[1]:r[3])/PS.top[c].s)*100).toFixed(0)+"%</td>"+nm(r[3])+nm(r[4],1)+"</tr>").join("")).join("");
  let tc="臺中市",tm=anyh?5:6;const tpm=document.getElementById("tpm"),td=()=>{{const S={{}},cc={{}};PS.top[tc].r.forEach((r,i)=>{{S[r[0]]=r[tm]||[];cc[r[0]]=["#5a32a3","#e67e22","#16a085"][i]}});lines("tps","tpr",PS.tq,S,cc,tm==7?f1:x=>f0(x)+(tm==5?" 戶":" 筆"),tm==7,-1)}};
  [...tpm.children].forEach(b=>b.classList.toggle("on",+b.dataset.m==tm));seg(tpm,b=>{{tm=+b.dataset.m;td()}});pick(document.getElementById("tpch"),ct,tc,c=>{{tc=c;td()}});td();
- (function(){{const t=PS.t10,o=document.getElementById("t10g"),sm=document.getElementById("t10s");if(!t.r.length){{sm.textContent="建商資料要等 House dashboard 執行後才會出現";return}}
+ run(function(){{const t=PS.t10,o=document.getElementById("t10g"),sm=document.getElementById("t10s");if(!t.r.length){{sm.textContent="建商資料要等 House dashboard 執行後才會出現";return}}
   sm.textContent=(t.f?"":"目前只抓到 "+t.s+"・")+"第 1 名 "+PS.B[t.r[0][0]]+" "+t.r[0][1].toLocaleString()+" 戶";const mx=Math.max(...t.r.flatMap(r=>r[3])),n=t.y.length,w=150/n;
-  o.innerHTML=t.r.map((r,i)=>"<div><b>"+(i+1)+". "+esc(PS.B[r[0]])+"</b><small class=tt data-b='共 "+r[1].toLocaleString()+" 戶・"+r[2]+" 案'>共 "+r[1].toLocaleString()+" 戶・"+r[2]+" 案</small><svg viewBox='0 0 150 92' role=img aria-label='歷年推案戶數'>"+r[3].map((v,j)=>{{const h=v/mx*58,x=j*w;return "<rect x="+(x+w*.14).toFixed(1)+" y="+(76-h).toFixed(1)+" width="+(w*.72).toFixed(1)+" height="+Math.max(h,.6).toFixed(1)+" rx=1.5 fill='"+(j==0||j==n-1?"#b9a6e3":"#5a32a3")+"'></rect><text x="+(x+w/2).toFixed(1)+" y="+(73-h).toFixed(1)+" text-anchor=middle font-size=8 fill=#444>"+(v?(v>=10000?(v/1000).toFixed(0)+"k":v):"")+"</text><text x="+(x+w/2).toFixed(1)+" y=88 text-anchor=middle font-size=9 fill=#888>"+String(t.y[j]).slice(2)+"</text><rect class=hb x="+x.toFixed(1)+" y=0 width="+w.toFixed(1)+" height=92 data-t='"+t.y[j]+(j==0?" 下半年 ":j==n-1?" 至今 ":" 年 ")+v.toLocaleString()+" 戶"+(r[1]?"(佔 "+(v/r[1]*100).toFixed(0)+"%)":"")+"' />"}}).join("")+"<line x1=0 x2=150 y1=76 y2=76 stroke=#ccc /></svg></div>").join("")}})();
+  o.innerHTML=t.r.map((r,i)=>"<div><b>"+(i+1)+". "+esc(PS.B[r[0]])+"</b><small class=tt data-b='共 "+r[1].toLocaleString()+" 戶・"+r[2]+" 案'>共 "+r[1].toLocaleString()+" 戶・"+r[2]+" 案</small><svg viewBox='0 0 150 92' role=img aria-label='歷年推案戶數'>"+r[3].map((v,j)=>{{const h=v/mx*58,x=j*w;return "<rect x="+(x+w*.14).toFixed(1)+" y="+(76-h).toFixed(1)+" width="+(w*.72).toFixed(1)+" height="+Math.max(h,.6).toFixed(1)+" rx=1.5 fill='"+(j==0||j==n-1?"#b9a6e3":"#5a32a3")+"'></rect><text x="+(x+w/2).toFixed(1)+" y="+(73-h).toFixed(1)+" text-anchor=middle font-size=8 fill=#444>"+(v?(v>=10000?(v/1000).toFixed(0)+"k":v):"")+"</text><text x="+(x+w/2).toFixed(1)+" y=88 text-anchor=middle font-size=9 fill=#888>"+String(t.y[j]).slice(2)+"</text><rect class=hb x="+x.toFixed(1)+" y=0 width="+w.toFixed(1)+" height=92 data-t='"+t.y[j]+(j==0?" 下半年 ":j==n-1?" 至今 ":" 年 ")+v.toLocaleString()+" 戶"+(r[1]?"(佔 "+(v/r[1]*100).toFixed(0)+"%)":"")+"' />"}}).join("")+"<line x1=0 x2=150 y1=76 y2=76 stroke=#ccc /></svg></div>").join("")}});
  const ks=["全國","六都",...ct,...Object.keys(PS.pie).filter(k=>!k.includes("|")&&k!="全國"&&k!="六都"&&!ct.includes(k))].filter(k=>PS.pie[k]),bp=document.getElementById("bdp");let bk=ks[0],by=0;const bd=()=>bp.innerHTML=pieH(bk,by);if(ks.length)pick(document.getElementById("bdch"),ks,bk,k=>{{bk=k;bd()}});const bm=document.getElementById("bdm");bm.firstChild.className="on";seg(bm,b=>{{by=+b.dataset.y;bd()}});bd();
  const hs=[...document.querySelectorAll("#ct th")],pi=hs.findIndex(h=>h.textContent.startsWith("預售筆數"));if(pi>0)document.querySelectorAll("#ct tr").forEach((tr,i)=>{{if(i&&+tr.children[pi].dataset.v>0){{tr.children[pi].classList.add("pc");tr.children[pi].dataset.c=tr.children[0].dataset.n}}}});
- document.addEventListener("click",e=>{{const t=e.target.closest("td.pc");if(t)showPJ(t.dataset.c,t.dataset.d,e.clientY)}})}})();
-(function(){{let cur=null;function off(){{if(!cur)return;const p=cur;cur=null;if(!p.isConnected)return;p.classList.remove("h");p.querySelectorAll(".s").forEach(x=>x.classList.remove("s"));const t=p.classList.contains("pie")?p.previousElementSibling:p.querySelector(".tt");if(t)t.textContent=t.dataset.b}}
+ document.addEventListener("click",e=>{{const t=e.target.closest("td.pc");if(t)showPJ(t.dataset.c,t.dataset.d,e.clientY)}})}});
+run(function(){{let cur=null;function off(){{if(!cur)return;const p=cur;cur=null;if(!p.isConnected)return;p.classList.remove("h");p.querySelectorAll(".s").forEach(x=>x.classList.remove("s"));const t=p.classList.contains("pie")?p.previousElementSibling:p.querySelector(".tt");if(t)t.textContent=t.dataset.b}}
  function on(e){{const x=e.target.closest&&e.target.closest(".pie [data-i],.hb");if(!x)return off();const p=x.closest(".pie")||x.closest(".tg>div");if(cur&&cur!=p)off();cur=p;p.querySelectorAll(".s").forEach(z=>z.classList.remove("s"));
   if(p.classList.contains("pie")){{p.classList.add("h");p.querySelectorAll("[data-i='"+x.dataset.i+"']").forEach(z=>z.classList.add("s"));p.previousElementSibling.innerHTML=p.querySelector(".pl [data-i='"+x.dataset.i+"']").dataset.t}}
   else{{x.classList.add("s");const t=p.querySelector(".tt");t.classList.add("s");t.textContent=x.dataset.t}}}}
- let lt=0;document.addEventListener("mouseover",e=>{{if(Date.now()-lt>800)on(e)}});document.addEventListener("touchstart",e=>{{lt=Date.now();on(e)}},{{passive:true}});document.addEventListener("touchend",()=>lt=Date.now(),{{passive:true}});document.addEventListener("touchmove",e=>{{const t=e.touches[0],x=document.elementFromPoint(t.clientX,t.clientY);if(x&&cur)on({{target:x}})}},{{passive:true}})}})();
+ let lt=0;document.addEventListener("mouseover",e=>{{if(Date.now()-lt>800)on(e)}});document.addEventListener("touchstart",e=>{{lt=Date.now();on(e)}},{{passive:true}});document.addEventListener("touchend",()=>lt=Date.now(),{{passive:true}});document.addEventListener("touchmove",e=>{{const t=e.touches[0],x=document.elementFromPoint(t.clientX,t.clientY);if(x&&cur)on({{target:x}})}},{{passive:true}})}});
 function closeDP(){{document.getElementById("dp").innerHTML="";document.querySelectorAll("#ct tr.sel").forEach(x=>x.classList.remove("sel"))}}
 function showDist(c,tr){{const dp=document.getElementById("dp");document.querySelectorAll("#ct tr.sel").forEach(x=>x.classList.remove("sel"));
  const rows=(D.dist||{{}})[c];
@@ -2076,7 +2082,7 @@ function showDist(c,tr){{const dp=document.getElementById("dp");document.querySe
 document.querySelectorAll("#ct tr").forEach((tr,i)=>{{if(!i)return;const td=tr.children[0];td.onclick=()=>showDist(td.dataset.n,tr)}});
 document.querySelectorAll("[data-go]").forEach(b=>{{b.setAttribute("role","button");b.tabIndex=0;const go=()=>{{const t=document.getElementById(b.dataset.go);if(!t)return;t.scrollIntoView({{behavior:"smooth",block:"start"}});t.classList.remove("fl");void t.offsetWidth;t.classList.add("fl")}};
  b.addEventListener("click",e=>{{if(!e.target.closest("a"))go()}});b.addEventListener("keydown",e=>{{if(e.target===b&&(e.key=="Enter"||e.key==" ")){{e.preventDefault();go()}}}})}});
-document.querySelectorAll("table.st").forEach(sortable);
+run(()=>document.querySelectorAll("table.st").forEach(sortable));
 document.addEventListener("click",e=>{{const td=e.target.closest("td");if(!td)return;const tr=td.parentNode,tb=tr.closest("table"),keep=tb.id=="ct"&&td===tr.children[0],was=tr.classList.contains("pk");
  tb.querySelectorAll("tr.pk").forEach(x=>x.classList.remove("pk"));if(!was||keep)tr.classList.add("pk")}});
 document.querySelectorAll("a[href='#rbt'],a[href='#bkt'],a[href='#pbt']").forEach(a=>a.addEventListener("click",()=>{{document.getElementById(a.getAttribute("href").slice(1)).open=true}}));
@@ -2089,7 +2095,37 @@ document.querySelectorAll("a[href='#rbt'],a[href='#bkt'],a[href='#pbt']").forEac
     say(f"  [house] 寫出 {out}")
 
 
+def _sync():
+    """GitHub 上執行時:先換成倉庫最新的一版再跑。排隊中的執行拿到的是按下當時的舊版,直接存檔會和別次的結果混在一起"""
+    if not os.environ.get("GITHUB_ACTIONS") or os.environ.get("HOUSE_SYNCED"):
+        return
+    g = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
+    try:
+        br = os.environ.get("GITHUB_REF_NAME") or "main"
+        a = g("rev-parse", "HEAD").stdout.strip()
+        if g("fetch", "--depth=1", "origin", br).returncode or g("reset", "--hard", "FETCH_HEAD").returncode:
+            say("  [house] 同步最新版失敗,用目前的版本繼續")
+            return
+        b = g("rev-parse", "HEAD").stdout.strip()
+    except Exception as e:
+        say(f"  [house] 同步最新版失敗: {e!r}")
+        return
+    os.environ["HOUSE_SYNCED"] = "1"
+    if a != b:
+        print(f"  [house] 倉庫有更新({a[:7]} → {b[:7]}),改用最新版重新開始", flush=True)
+        os.execv(sys.executable, [sys.executable, "-u", *sys.argv])
+
+
+def _no_merge():
+    """docs、data 都是程式產生的整份檔案,禁止 git 逐行合併(會把兩個版本混成一份壞掉的網頁)"""
+    for d in ("docs", D):
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, ".gitattributes"), "w").write("* -merge\n")
+
+
 if __name__ == "__main__":
+    _sync()
+    _no_merge()
     if "--render" not in sys.argv:
         fetch()
     render()
