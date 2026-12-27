@@ -553,6 +553,46 @@ def _fetch_mrc(P):
     return out + b
 
 
+_SPT = r"(運動場|體育場|田徑場|棒球場|足球場|運動公園|體育公園|體育園區)"
+
+
+def _civ_ok(k, n):
+    """地圖上名稱含這些字的東西很雜(郵箱、公車路線、社區大樓、校內設施),只留真的場館;回傳整理過的名稱,不要的回傳空字串"""
+    n = n.strip()
+    if re.search(r"i郵箱|郵局|[((][往返]|轉運站|出口|停車|門市|預約制|計畫中|規劃|BOT|使用|整修|飲料|飲水", n):
+        return ""
+    if k == "dom":
+        return n if re.fullmatch(r"[臺台]北小巨蛋|[臺台]北大巨蛋|高雄巨蛋|[臺台]中巨蛋|苗栗巨蛋體育館|桃園市立.*體育館.*|花蓮縣立體育場.*巨蛋.*", n) else ""
+    if k == "nsc":
+        n = re.sub(r"(新建|興建|建設)工程$", "", n)
+        return n if n.endswith("運動中心") and not re.search(r"籃球|羽球|網球", n) else ""
+    if k == "cul":
+        n = n.split(" - ")[0]
+        return "" if n == "文化中心" or not re.search(r"文化中心$|文化中心[((]", n) or re.search(r"圖書館|日本|蒙藏|青年|學會|玄奘|波尼法|視聽", n) else n
+    if k == "art":
+        return "" if n == "美術館" or re.search(r"私人|佛光緣|寺|學會|雄崗|生活科技", n) else n
+    if k == "spt":
+        if re.search(r"看台|看臺|[東西南北]門$|牛肉|營地|休息室|跑道|聖火|觀景|漆彈|寵物|動物|二樓|國防|中油|台糖|校區|高工|高中|家商|元智|北大|高大|台大|醫大|普門|虎尾人|酷比|射箭|越野|原中山|社區|[籃雨]球場|景觀工程|_|＿", n):
+            return ""
+        if re.fullmatch(r"(D |PU|400公尺|第[一二三]|新|簡易|綜合|多功能|多用途|小型|室外|半戶外|極限|美式|空中|五人|五人制|人工草皮五人制|多功能草皮|足球|兒童|里民|河堤|河濱)?" + _SPT + r".{0,9}", n):
+            return ""
+        return re.sub(r"建築工程$", "", n)
+    if k == "lib":
+        if not re.search(r"圖書館|分館$|閱覽室$", n) or re.search(r"^(新|總|一樓|資訊|社區|宿舍/)?圖書館|^社區圖書|大樓|校區|高[中工商]|女中|附中|科大|高大|應大|師大|醫|法院|總統|立法院|氣象|所圖書館|院區|會館|宮|廟|殿|寺|佛|蓮社|般若|菩提|琉璃光|[((]|聯合|LAB|Lightbox|;|貓|失眠|青鳥|玩具|太陽|私立|中石化|代辦|視聽|科圖書", n):
+            return ""
+        if re.search(r"紀念圖書館", n) and not re.search(r"李科永|王貫英", n):
+            return ""
+        return "" if re.search(r"^(逢甲|達賢|玉崗|郭廷以|傅斯年|蓋夏|明善|深波|永平|湖畔|林森|海洋|百忍|曾老吸|周氏|賈宓|葳格|藝耀|金臻|聰畬|蘭恩|右任|王趁|松月|泰美|加由|許石音樂|上天里|修齊)", n) else n
+    return n
+
+
+def _civ_clean(P):
+    for k in CIV:
+        if k in P:
+            P[k] = [[x[0], x[1], n, *(x[3:] or (["興建中"] if re.search(r"工程$", x[2]) else []))] for x in P[k] if (n := _civ_ok(k, x[2]))]
+    return P
+
+
 def _civ_fix(P, live=True):
     """運動公園也算運動場;名稱裡沒有「巨蛋」的巨蛋、還沒畫進地圖的台中巨蛋補上"""
     have = {x[2] for x in P.get("spt", [])}
@@ -1947,6 +1987,7 @@ def _presale():
             R.append([d, hh.get(d), cn.get(d), n4.get(d, 0), ps[lq - t0], ss, [x if q <= lq else None for q, x in zip(tq, ser(c, d, 2, tq))], ps])
         TOP[c] = {"r": R, "h": int(bool(hh)), "s": sum(key.values())}
     poi = ld("house_poi.json", {"d": "", "p": {}})
+    _civ_clean(poi["p"])
     nr = _near(ld("house_geo.json", {}), poi["p"], used)
     for u, x in nr.items():
         x["l"] = used[u][6]

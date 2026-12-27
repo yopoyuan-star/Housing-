@@ -451,7 +451,8 @@ def _median(ev):
 
 def render(H):
     """→ docs/pipeline.html、docs/lic.json;回傳首頁用的摘要文字"""
-    if not os.path.exists("pipeline.csv"):
+    cp = next((p for p in ("pipeline.csv", "data/pipeline.csv") if os.path.exists(p)), "")      # 放最外層或 data 資料夾都可以
+    if not cp:
         return ""
     case, J = _ld(os.path.join("data", "house_case.json"), {}), _ld(P, {})
     lic, ok, now = J.get("p", {}), J.get("ok", {}), datetime.now(TW).strftime("%Y-%m-%d")
@@ -459,7 +460,7 @@ def render(H):
     D = []
     TT, SK = [], _ld(SP, {"d": "", "s": {}})
     FN, ind = _fin(SK["s"])
-    for r in csv.DictReader(open("pipeline.csv", encoding="utf-8-sig")):
+    for r in csv.DictReader(open(cp, encoding="utf-8-sig")):
         t = r["預計完工或使照"]
         if r["案名"] == "〔財務〕":
             continue
