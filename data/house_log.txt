@@ -1,4 +1,4 @@
-2026-12-27 08:01
+2026-12-27 08:53
   [house] 統計查詢網:要查 [2025, 2026]
   [house] 2025 年:12 個月
   [house] 2026 年:10 個月
@@ -18,16 +18,9 @@
   [house] https://plvr.land.moi.gov.tw/Download?PayType=saleremark&fileName=z_lvr_buildcase.xls 失敗 4/4: HTTP Error 404: 
   [house] 預售備查 連江縣:沒有資料 b''
   [house] 預售備查:臺北市629 臺中市1580 基隆市34 臺南市995 高雄市653 新北市832 宜蘭縣599 桃園市1231 嘉義市141 新竹縣489 苗栗縣533 南投縣182 彰化縣658 新竹市261 雲林縣403 嘉義縣233 屏東縣250 花蓮縣193 臺東縣122 金門縣43 澎湖縣15;沒寫戶數 0 案
-  [house] 周邊設施 park overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
-  [house] 周邊設施 park overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
-  [house] 周邊設施 rail overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
-  [house] 周邊設施 school overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
-  [house] 周邊設施 mall overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
-  [house] 周邊設施 shop overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
-  [house] 周邊設施:park6075 tra268 mrt284 hsr14 uni361 oth219 ele2621 sen407 jun728 mall343 conv11846 px1104 sup1650
   [house] 建案定位:要查 2327 案
   [house] 地號服務欄位:{'縣市': '臺北市', '鄉鎮': '文山區', '地段': '華興段一小段', '段號': 4210000, '地號': 4210000, 'id': 'AA0070', 'ymax': 24.988078459906, 'ymin': 24.987646169502, 'xmax': 121.55554908055, 'xmin': 121.55520241484, 'xcenter': 121.555375747695, 'ycenter': 24.987862314704, 'area_id': 'AA', 'section_id': '0070', 'land_id': 4210000, 'query_log': [], 'query': '臺北市,華興段一小段,421'}
-  [house] 建案定位:地號 0 案、路名 814 案,累計有座標 814 案
+  [house] 建案定位:地號 1620 案、路名 355 案,累計有座標 2199 案
   [house] 房仲月報 173 列,末 3 列:[['更新日期︰', '11/30/2020'], ['#表', 'Sheet2'], ['#表', 'Sheet3']]
   [house] 全聯會:144 個月(2014-12 ~ 2026-11)
   [house] 全聯會:這次讀到 1 個月,共 144 個月
