@@ -1,4 +1,4 @@
-2026-12-27 10:02
+2026-12-27 15:12
   [house] 統計查詢網:要查 [2025, 2026]
   [house] 2025 年:12 個月
   [house] 2026 年:10 個月
@@ -18,9 +18,60 @@
   [house] https://plvr.land.moi.gov.tw/Download?PayType=saleremark&fileName=z_lvr_buildcase.xls 失敗 4/4: HTTP Error 404: 
   [house] 預售備查 連江縣:沒有資料 b''
   [house] 預售備查:臺北市629 臺中市1580 基隆市34 臺南市995 高雄市653 新北市832 宜蘭縣599 桃園市1231 嘉義市141 新竹縣489 苗栗縣533 南投縣182 彰化縣658 新竹市261 雲林縣403 嘉義縣233 屏東縣250 花蓮縣193 臺東縣122 金門縣43 澎湖縣15;沒寫戶數 0 案
-  [house] 建案定位:要查 1941 案
-  [house] 地號服務欄位:{'縣市': '桃園市', '鄉鎮': '中壢市', '地段': '中壢埔頂段', '段號': 11670000, '地號': 11670000, 'id': 'HB0211', 'ymax': 24.954706137849, 'ymin': 24.953814845107, 'xmax': 121.24385672296, 'xmin': 121.24290311201, 'xcenter': 121.243379917485, 'ycenter': 24.954260491478003, 'area_id': 'HB', 'section_id': '0211', 'land_id': 11670000, 'query_log': [], 'query': '桃園市,中壢埔頂段,1167'}
-  [house] 建案定位:地號 1309 案、路名 529 案,累計有座標 4037 案
+  [house] 周邊設施 park overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 park overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 rail overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 rail overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 school overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 school overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 mall overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 shop overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 興建中捷運:OpenStreetMap 17 站 桃園捷運綠線、興建中捷運
+  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 台中藍線補 18 站:B2 梧棲國小(暫名)、B3 童綜合醫院(暫名)、B4 沙鹿車站(暫名)、B5 竹林國小(暫名)、B6 靜宜大學(暫名)、B7 弘光科大(暫名)、B8 正英路口(暫名)、B9 東海街口(暫名)、B10 東海大學/臺中榮總(暫名)、B11 澄清醫院(暫名)、B12 中港轉運站(暫名)、B13 秋紅谷(暫名)、B14 市政府(暫名)、B15 忠明國小(暫名)、B16 科博館綠園道(暫名)、B17 茄苳公園(暫名)、B19 臺中車站(暫名)、B20 帝國糖廠(暫名)
+  [house] 周邊設施:park6075 tra268 mrt284 hsr14 uni361 oth219 ele2621 sen407 jun728 mall343 conv11849 px1104 sup1649 mrc35
+  [house] 建案定位:要查 5804 案
+  [house] 地號服務欄位:{'縣市': '臺中市', '鄉鎮': '東區', '地段': '旱溪段', '段號': 1960005, '地號': 1960005, 'id': 'BA0087', 'ymax': 24.129685448396, 'ymin': 24.129674782219, 'xmax': 120.69521916861, 'xmin': 120.69518556822, 'xcenter': 120.695202368415, 'ycenter': 24.1296801153075, 'area_id': 'BA', 'section_id': '0087', 'land_id': 1960005, 'query_log': [], 'query': '臺中市,旱溪段,196-5'}
+  [house] 建案定位:地號 3875 案、路名 1299 案,累計有座標 9211 案
   [house] 房仲月報 173 列,末 3 列:[['更新日期︰', '11/30/2020'], ['#表', 'Sheet2'], ['#表', 'Sheet3']]
   [house] 全聯會:144 個月(2014-12 ~ 2026-11)
   [house] 全聯會:這次讀到 1 個月,共 144 個月
