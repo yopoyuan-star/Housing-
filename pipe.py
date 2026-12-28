@@ -157,7 +157,7 @@ def _lamp_mem(J, FN):
 def _score(f, m):
     """營造股排名分數 0~4(2014 年起每月回測,分數越高後一年報酬越好,前後段一致)。
     獲利成長 50% 以內 2 分、50~100% 1 分、翻倍以上 0 分;近三月營收年增 1 分;本益比 9~13 倍 1 分。同分時獲利成長較平穩的排前面"""
-    g = f["ltm"] / f["e25"] - 1 if f["e25"] and f["e25"] > 0 else 9
+    g = f["ltm"] / f["eb"] - 1 if f["eb"] and f["eb"] > 0 else 9
     M = {a[0]: a[1] for a in m or []}
     ks = sorted(M)[-3:]
     p = [M.get(f"{int(k[:4]) - 1}{k[4:]}") for k in ks]
@@ -172,6 +172,68 @@ def _trend(v):
         w.append(a[4] * fa)
         fa *= e.get(a[0], 1)
     return ((w[0] / w[126] - 1) * 100, (w[0] / (sum(w[:240]) / 240) - 1) * 100) if len(w) >= 240 else (None, None)
+
+
+def _mm(K, ev, i):
+    """第 i 日之後,收盤(還原權息)比第 i 日收盤最多跌、最多漲幾 % → [最大跌, 日期, 最大漲, 日期];沒跌過/沒漲過 = 0"""
+    e, fa, lo, hi = dict(ev), 1, [0, ""], [0, ""]
+    ds = sorted(e)
+    for a, b in zip(K[i:], K[i + 1:]):
+        for t in ds:
+            if a[0] < t <= b[0]:
+                fa *= e[t]
+        x = round((b[4] / (K[i][4] * fa) - 1) * 100, 1)
+        lo, hi = ([x, b[0]] if x < lo[0] else lo), ([x, b[0]] if x > hi[0] else hi)
+    return lo + hi
+
+
+def _since(c, v, ok, start=""):
+    """訊號從哪天開始:一天一天往回,用當天看得到的股價、財報(法定公布期限)、月營收(次月 11 日)重算;中間斷掉 5 個交易日以內算同一次。
+    回傳 [日期, 當時收盤, 到現在漲跌%(含權息), 1=已回推到頭, 訊號隔天買抱滿一年(252 個交易日)的報酬%(扣成本,還沒滿 = None), 進場後最大跌%, 日期, 最大漲%, 日期](收盤價、含權息,和當時收盤比)"""
+    K, ev = v.get("k") or [], v.get("e") or []
+    pub = lambda q: {"1": f"{q[:4]}-05-16", "2": f"{q[:4]}-08-15", "3": f"{q[:4]}-11-15", "4": f"{int(q[:4]) + 1}-04-01"}[q[5]]
+    mp = lambda m: (lambda y, n: f"{y + (n == 12)}-{n % 12 + 1:02d}-11")(int(m[:4]), int(m[5:7]))
+    F, M = [(pub(q), q, x) for q, x in v["f"].items()], [(mp(a[0]), a) for a in v["m"]]
+    first, miss, i, end = None, 0, len(K) - 1, 0
+    while i >= 60:
+        d = K[i][0]
+        if d < start:
+            end = 1
+            break
+        t = {"k": K[max(0, i - 260):i + 1], "e": [e for e in ev if e[0] <= d], "f": {q: x for p, q, x in F if p <= d}, "m": [a for p, a in M if p <= d]}
+        try:
+            g = _fin({c: t})[0].get(c)
+            hit = bool(g and ok(g, t))
+        except Exception:
+            hit = False
+        if hit:
+            first, miss = i, 0
+        else:
+            miss += 1
+            if miss > 5:
+                break
+        i -= 1
+    if first is None:
+        return None
+    fa = 1
+    for t, q in ev:
+        fa *= q if t > K[first][0] else 1
+    y1, a, b = None, first + 1, first + 253
+    if b < len(K):
+        fb = 1
+        for t, q in ev:
+            fb *= q if K[a][0] < t <= K[b][0] else 1
+        y1 = round((K[b][4] / (K[a][4] * fb) - 1.0047) * 100, 1)
+    return [K[first][0], K[first][4], round((K[-1][4] / (K[first][4] * fa) - 1) * 100, 1), int(end or i < 60), y1, *_mm(K, ev, first)]
+
+
+def _cto(f):
+    return bool(f["pe"] and f["pe"] <= 13 and f["eb"] is not None and f["ltm"] > f["eb"] and f["am"] >= 3)
+
+
+def _bsc(x, v):
+    m6, dv = _trend(v)
+    return (2 if x >= 1 else 1 if x >= .7 else 0) + int((m6 or 0) > 10) + int((dv or 0) > 5)
 
 
 def _lamp(D, TT, FN, d):
@@ -195,16 +257,17 @@ def _lamp(D, TT, FN, d):
         k = (float(w[1]) / tt[2] if w else 1) * (rs * .74 + sum(o["amt"] * (.74 if o["lo"] is None else min(.74, (o["lo"] + o["hi"]) / 200)) for o in L))
         x, (m6, dv) = k / f["r12"], _trend(SM.get(c, {}))
         sc = (2 if x >= 1 else 1 if x >= .7 else 0) + int((m6 or 0) > 10) + int((dv or 0) > 5)
-        a.append([c, n, round(x, 2), f["px"], sc, None if m6 is None else round(m6), None if dv is None else round(dv), int(not tt and x < 1), int(f["am"] < 3), x, f["pe"]])
+        a.append([c, n, round(x, 2), f["px"], sc, None if m6 is None else round(m6), None if dv is None else round(dv), int(not tt and x < 1), int(f["am"] < 3), x, f["pe"], _since(c, SM[c], lambda g, t, k=k: g["r12"] and _bsc(k / g["r12"], t) >= 3, f"{y - 1}-10-31") if win and sc >= 3 and c in SM else None])
     for c, n in CT.items():
         f = FN.get(c)
-        if f and f["pe"] and f["pe"] <= 13 and f["e25"] is not None and f["ltm"] > f["e25"] and f["am"] >= 3:
-            b.append([c, n, f["pe"], f["px"], f["xo"], f["xe"], f["cpe"], *_score(f, SM.get(c, {}).get("m"))])
+        if f and _cto(f):
+            z = _score(f, SM.get(c, {}).get("m"))
+            b.append([c, n, f["pe"], f["px"], f["xo"], f["xe"], f["cpe"], *z, _since(c, SM[c], lambda g, t, lo=z[0] < 2: _cto(g) and (lo or _score(g, t["m"])[0] >= 2)) if c in SM else None])
     return {"d": d, "y": y, "six": _ld(SP, {}).get("six", ""), "win": int(win), "bd": [z for z in sorted(a, key=lambda z: (-z[4], -z[9])) if z[4] >= 3 and not z[8]], "br": sorted(a, key=lambda z: (-z[4], -z[9])) if win else [], "ct": sorted(b, key=lambda z: (-z[7], z[10]))}
 
 
 LCSS = ("<style>.lsr{margin-top:8px;background:#fff8dc;border:1px solid #e6cf7a;border-radius:9px;padding:6px 10px;font-size:13.5px;line-height:1.65;color:#4a3b00}.lsnw{margin-top:6px;font-weight:800;color:#c00000;font-size:13.5px}"
-        ".lrs{margin:6px 0}.lrk{display:grid;grid-template-columns:30px 190px 1fr;gap:4px 10px;align-items:center;background:#fff;border:1.5px solid #e60000;border-radius:9px;padding:5px 10px;margin:5px 0}.lrk .no{font-size:20px;color:#c00000;text-align:center}.lrk .lsk{color:#c00000;font-size:15.5px;font-weight:800;text-decoration:none;white-space:nowrap;line-height:1.35}.lrk .lsk small{display:block;font-size:12px;font-weight:500;color:#666;margin:0}.lrk .pe{color:#222;font-weight:700}.lrk .wy{font-size:13px;line-height:1.5;color:#333}.lrk .sq{color:#c00000;font-weight:700;margin-right:8px;white-space:nowrap}.half .lrk{border-color:#ef7d00}.half .lrk .no,.half .lrk .lsk,.half .lrk .sq{color:#a85b00}.half .lbt table{background:#fff}.lrk.lo,.half .lrk.lo{border-color:#b8bec7;background:#f7f8fa}.lrk.lo .no,.lrk.lo .lsk,.lrk.lo .sq,.half .lrk.lo .no,.half .lrk.lo .lsk,.half .lrk.lo .sq{color:#66717f}"
+        ".agt{font-size:12.5px;line-height:1.5;margin-top:3px;color:#444}.agt b{display:inline-block;border-radius:9px;padding:0 8px;margin-right:6px;color:#fff;background:#2f6fb3}.agt.b b{background:#1f8a4c}.agt.c b{background:#7a7f8a}.agt.d b{background:#d97706}.agt.e b,.agt.f b{background:#a61b1b}.mmx{font-size:12.5px;color:#444;margin-top:2px}.mmx span{display:inline-block;margin-right:12px;white-space:nowrap}.mmx i{font-style:normal;color:#888;font-size:11.5px;margin-left:4px}.sgd{font-size:12.5px;color:#444;margin-top:2px}.lrs{margin:6px 0}.lrk{display:grid;grid-template-columns:30px 190px 1fr;gap:4px 10px;align-items:center;background:#fff;border:1.5px solid #e60000;border-radius:9px;padding:5px 10px;margin:5px 0}.lrk .no{font-size:20px;color:#c00000;text-align:center}.lrk .lsk{color:#c00000;font-size:15.5px;font-weight:800;text-decoration:none;white-space:nowrap;line-height:1.35}.lrk .lsk small{display:block;font-size:12px;font-weight:500;color:#666;margin:0}.lrk .pe{color:#222;font-weight:700}.lrk .wy{font-size:13px;line-height:1.5;color:#333}.lrk .sq{color:#c00000;font-weight:700;margin-right:8px;white-space:nowrap}.half .lrk{border-color:#ef7d00}.half .lrk .no,.half .lrk .lsk,.half .lrk .sq{color:#a85b00}.half .lbt table{background:#fff}.lrk.lo,.half .lrk.lo{border-color:#b8bec7;background:#f7f8fa}.lrk.lo .no,.lrk.lo .lsk,.lrk.lo .sq,.half .lrk.lo .no,.half .lrk.lo .lsk,.half .lrk.lo .sq{color:#66717f}"
         "@media(max-width:520px){.lrk{grid-template-columns:26px 1fr}.lrk .wy{grid-column:1/-1}}.lbt{margin:8px 0;font-size:13px;line-height:1.6}.lbt summary{cursor:pointer;color:#1a5fb4;font-weight:700}.lbw{overflow-x:auto}.lbt table{border-collapse:collapse;font-size:12.5px;white-space:nowrap;margin:6px 0;width:auto}.lbt th,.lbt td{padding:4px 8px;border-bottom:1px solid #ecd3d3;text-align:right}.al.sell{background:#fff7ec;border-color:#d35400}.al.sell .alh{background:#d35400}</style>")
 
 
@@ -215,11 +278,37 @@ def _lamp_html(J, link):
     nm = lambda c, n, t: (f"<a class=lsk href='pipeline.html?k={c}'>" if link else f"<button type=button class='sk lsk' data-k='{c}'>") + f"{n} {c}<small>{t}</small>" + ("</a>" if link else "</button>")
     six, dt, o = J["six"], J["d"].replace("-", "/"), ""
     pet = lambda pe: "<b class=pe>目前本益比 " + ("—(近四季虧損)" if pe is None else "100 倍以上(獲利很少)" if pe > 100 else f"{pe} 倍") + "</b>"
+    def mmt(q):
+        if len(q) < 9:
+            return ""
+        f = lambda a, d, c, w, z: f"<span>{w} " + (f"<b style='color:{c}'>{a:+.1f}%</b><i>{int(d[:4]) % 100}/{int(d[5:7])}/{int(d[8:10])}</i>" if d else f"<b>{z}</b>") + "</span>"
+        return "<div class=mmx>進場後 " + f(q[7], q[8], "#d9382f", "最大漲", "沒漲過") + f(q[5], q[6], "#1f9d55", "最大跌", "沒跌過") + "</div>"
+    def sgt(q, w=""):
+        if not q:
+            return ""
+        n_ = (datetime.strptime(J.get("td", J["d"]), "%Y-%m-%d") - datetime.strptime(q[0], "%Y-%m-%d")).days
+        cl = "#d9382f" if q[2] > 0 else "#1f9d55"
+        return (f"<div class=sgd>🗓 <b>{q[0].replace('-', '/')}</b> {w if q[3] and w else '出現訊號'}({n_} 天前)・當時 {q[1]} 元 → 現在 <b style='color:{cl}'>{q[2]:+.1f}%</b></div>" + mmt(q))
+    def agt(q):                                             # 亮燈多久 → 過去同樣時間買進的成績(營造 2 分以上,見熄燈回測表)
+        if not q:
+            return ""
+        n_ = (datetime.strptime(J.get("td", J["d"]), "%Y-%m-%d") - datetime.strptime(q[0], "%Y-%m-%d")).days
+        k, t = (("a", "亮 90 天內|過去這時買、抱一年:勝率 62%・賺賠比 3.06・平均 +18.3%,最差一成 −19%,建議分批") if n_ <= 90 else
+                ("b", "亮超過 90 天|過去這時買、抱一年:勝率 82%・賺賠比 2.63・平均 +23.8%,最差一成 −9%") if n_ <= 365 else
+                ("c", ("已滿一年|" + f"訊號隔天買、抱滿一年 {q[4]:+.1f}%,照規則可以{'獲利了結' if q[4] > 0 else '賣出'}" if len(q) > 4 and q[4] is not None else "亮超過一年|") + ("" if q[2] >= 40 else "。現在才買的樣本太少,沒有成績可參考")))
+        L = [(k, t)]
+        if q[2] < 0 and len(q) > 5 and q[5] <= -20:
+            L.append(("f", "⚠ 跌超過 20%|訊號時就買的,過去 18 次只有 1 次滿一年時賺錢,平均 −16.8%。燈還亮著卻跌這麼多,過去只有 2 次,先不要急著加碼"))
+        elif q[2] < 0:
+            L.append(("d", "📉 還在跌|訊號後還在跌時買、抱一年:勝率 74%・賺賠比 3.17・平均 +22.4%,最差一成 −11%。和小漲時買差不多,還可以買,先分批"))
+        elif q[2] >= 40:
+            L.append(("e", "漲多不追|訊號後漲 40% 以上才買:過去只有 9 筆,勝率 44%、平均 +6.3%"))
+        return "".join("<div class='agt {}'><b>{}</b>{}</div>".format(k, *t.split("|")) for k, t in L)
     def rowb(i, z):
-        c, n, x, px, sc, m6, dv, part, thin, _, pe = z
+        c, n, x, px, sc, m6, dv, part, thin, _, pe, sg = z
         w = [f"{J['y']} 年交屋估近一年營收的 {x} 倍" + ("(公司沒給全年數字,可能低估)" if part else "") if x else f"{J['y']} 年交屋金額沒公布,可能低估"] + ([f"半年 {m6:+d}%", f"離年線 {dv:+d}%"] if m6 is not None and dv is not None else ["股價資料不足"])
         return (f"<div class='lrk{'' if sc >= 3 and not thin else ' lo'}'><b class=no>{i}</b>" + nm(c, n, f"{pet(pe)}<br>{px} 元") + f"<div class=wy><span class=sq>{'●' * sc}{'○' * (4 - sc)} {sc} 分</span>{'・'.join(w)}"
-                + ("<br><b style='color:#c0392b'>⚠ 每天成交不到 300 萬,不容易買賣</b>" if thin else "") + "</div></div>")
+                + ("<br><b style='color:#c0392b'>⚠ 每天成交不到 300 萬,不容易買賣</b>" if thin else "") + sgt(sg, "買進期開始就符合") + "</div></div>")
     BR = [(i, z) for i, z in enumerate(J.get("br", []), 1)]
     lit = {z[0] for z in J["bd"]}
     B = "<div class=lrs>" + "".join(rowb(i, z) for i, z in BR if z[0] in lit) + "</div>"
@@ -232,10 +321,10 @@ def _lamp_html(J, link):
           "和營造公司相反:建設公司要買已經轉強的,不是買便宜。</div><div class=lbw><table><tr><th>分數<th>筆數<th>平均<th>勝率<th>賺賠比<th>最差一成<th>2014~2019<th>2020 起</tr>" + TA
           + "</table></div><div>1 月底隔天買、抱到 6 月底,已扣成本 0.47%。回測的交屋倍數用的是事後的實際營收,現在只能用估的,所以實際效果會打折;只含現在還在交易的公司。</div></details>") if BR else ""
     def row(i, z):
-        c, n, pe, px, xo, xe, cp, sc, g, rg, g0 = z
+        c, n, pe, px, xo, xe, cp, sc, g, rg, g0, sg = z
         w = [f"獲利 {g:+d}%" + ("(平穩)" if g0 < .5 else "(偏快)" if g0 < 1 else "(暴增,難持續)"), "營收看不到" if rg is None else f"近三月營收 {rg:+d}%"]
         return (f"<div class='lrk{' lo' if sc < 2 else ''}'><b class=no>{i}</b>" + nm(c, n, f"{pet(pe)}<br>{px} 元") + f"<div class=wy><span class=sq>{'●' * sc}{'○' * (4 - sc)} {sc} 分</span>{'・'.join(w)}"
-                + (f"<br><b style='color:#c0392b'>⚠ 業外 EPS 約 {xe}・本業本益比 {cp or chr(8212)}</b>" if xo or (cp or 99) > 13 else "") + "</div></div>")
+                + (f"<br><b style='color:#c0392b'>⚠ 業外 EPS 約 {xe}・本業本益比 {cp or chr(8212)}</b>" if xo or (cp or 99) > 13 else "") + sgt(sg) + (agt(sg) if sc >= 2 else "") + "</div></div>")
     CR = [(i, z) for i, z in enumerate(J["ct"], 1)]
     C, C0 = ("".join(row(i, z) for i, z in CR if (z[7] >= 2) == b) for b in (True, False))
     n2 = sum(z[7] >= 2 for z in J["ct"])
@@ -245,6 +334,27 @@ def _lamp_html(J, link):
     TB = ("<details class=lbt><summary>📊 排名怎麼來的、回測表(點開)</summary><div>獲利成長 50% 以內 2 分、50~100% 1 分、翻倍以上 0 分;近三月營收比去年好 1 分;本益比 9~13 倍 1 分。同分時,獲利成長比較平穩的排前面。"
           "獲利暴增和本益比特別低,常常是賺了一次性的錢,隔年掉回來。</div><div class=lbw><table><tr><th>分數<th>筆數<th>平均<th>勝率<th>賺賠比<th>最差一成<th>2014~2019<th>2020 起</tr>" + TB
           + "</table></div><div>每月底看一次、隔天買、抱一年,已扣成本 0.47%。時間重疊多,實際獨立的機會比筆數少;只含現在還在交易的 12 檔,中鼎不在回測名單裡。</div></details>")
+    TD = "".join(f"<tr><td style='text-align:left'>{a}</td>" + "".join(f"<td>{x}</td>" for x in b.split("|")) + "</tr>" for a, b in (
+        ("<b>抱滿一年</b>", "79|<b>+25.4%</b>|68%|2.86|−21%|+6.5%|+38.3%"), ("　扣掉皇昌 2023 那次", "78|+15.9%|68%|1.98|−21%|+6.5%|+22.4%"), ("熄燈就賣", "79|+8.3%|66%|2.54|−9%|+2.5%|+12.3%"),
+        ("亮燈 90 天內買", "163|+18.3%|62%|3.06|−19%|+3.9%|+28.7%"), ("亮超過 90 天才買", "146|+24.7%|83%|2.70|−8%|+15.0%|+28.8%"), ("　其中 91~365 天", "141|+23.8%|82%|2.63|−9%|+15.0%|+27.6%"), ("　其中超過一年", "5|樣本太少|—|—|—|—|—")))
+    TD = ("<details class='lbt lof'><summary>📊 熄燈要不要賣、亮很久還能買嗎?回測表(點開)</summary><div><b>熄燈不等於要賣</b>,照規則抱滿一年。皇昌 2023 年那次一年漲了 770%,把平均拉高很多;扣掉後是 +15.9%,還是比熄燈就賣好。<b>亮 91 天到一年也不算太晚</b>,過去的成績沒有比較差;超過一年的只有 5 筆,還看不出來。</div>"
+          "<div class=lbw><table><tr><th style='text-align:left'>做法<th>筆數<th>平均<th>勝率<th>賺賠比<th>最差一成<th>2019 以前<th>2020 起</tr>" + TD
+          + "</table></div><div>營造公司 2 分以上,已扣成本 0.47%。前三列是亮燈隔天買;熄燈就賣的持有時間比較短,平均本來就會低一些,但最差時也賠得比較少。其他列是每月底看一次、隔天買、抱一年。時間重疊多,實際獨立的機會比筆數少;只含現在還在交易的公司。以上是歷史統計/回測,不是投資建議。</div></details>")
+    TU = "".join(f"<tr><td style='text-align:left'>{a}</td>" + "".join(f"<td>{x}</td>" for x in b.split("|")) + "</tr>" for a, b in (
+        ("<b>還在跌</b>", "102|+22.4%|74%|3.17|−11%|+8.0%|+33.9%"), ("漲 0~20%", "166|+22.0%|72%|2.80|−17%|+5.5%|+30.1%"),
+        ("漲 20~40%", "32|+18.9%|75%|2.15|−11%|+22.3%|+17.2%"), ("<b>漲 40% 以上</b>", "9|+6.3%|44%|2.76|−13%|—|+6.3%"), ("全部", "309|+21.3%|72%|2.86|−14%|+8.2%|+28.7%")))
+    TU = ("<details class='lbt lup'><summary>📊 訊號後還在跌、已經漲一段,還能買嗎?回測表(點開)</summary><div><b>還在跌可以分批買</b>,成績和小漲時差不多,不用怕,但也沒有特別好。<b>漲 40% 以上不要追</b>。</div>"
+          "<div class=lbw><table><tr><th style='text-align:left'>訊號後漲跌<th>筆數<th>平均<th>勝率<th>賺賠比<th>最差一成<th>2019 以前<th>2020 起</tr>" + TU
+          + "</table></div><div>營造公司 2 分以上、燈還亮著,每月底看一次、隔天買、抱一年,已扣成本 0.47%。漲 40% 以上只有 9 筆、3 檔股票,其中 6 筆是德昌 2023 年那次,只能當提醒。時間重疊多,實際獨立的機會比筆數少;只含現在還在交易的公司。以上是歷史統計/回測,不是投資建議。</div></details>")
+    TM = "".join(f"<tr><td style='text-align:left'>{a}</td>" + "".join(f"<td>{x}</td>" for x in b.split("|")) + "</tr>" if b else f"<tr><td colspan=8 style='text-align:left;background:#fbeeee;font-weight:700'>{a}</td></tr>" for a, b in (
+        ("一年內最多跌過多少", ""), ("不到 5%", "33|+37.1%|94%|16.97|+2%|+27.3%|+43.4%"), ("5~10%", "11|+18.5%|91%|3.13|+1%|+8.9%|+30.1%"), ("10~20%", "16|+7.0%|69%|1.95|−8%|+4.1%|+7.7%"), ("<b>20% 以上</b>", "18|−16.8%|6%|1.98|−32%|−21.3%|−11.2%"),
+        ("一年內最多漲過多少", ""), ("不到 10%", "18|−13.2%|11%|0.06|−27%|−14.3%|−10.5%"), ("10~20%", "18|−0.3%|72%|0.36|−16%|+0.2%|−0.7%"), ("20~40%", "22|+14.9%|86%|1.07|−2%|+17.9%|+14.0%"), ("40% 以上", "20|+57.7%|95%|14.96|+28%|+43.2%|+65.5%"),
+        ("要不要停損、停利", ""), ("<b>抱滿一年</b>", "78|+15.9%|68%|1.98|−21%|+6.5%|+22.4%"), ("跌 10% 停損", "78|+13.2%|53%|3.17|−12%|+7.9%|+16.9%"), ("跌 20% 停損", "78|+14.7%|67%|1.80|−21%|+6.3%|+20.5%"),
+        ("漲 20% 停利", "78|+8.8%|73%|1.14|−19%|+2.6%|+13.0%"), ("漲 40% 停利", "78|+12.1%|69%|1.54|−21%|+5.9%|+16.5%")))
+    TM = ("<details class='lbt lmm'><summary>📊 進場後通常會跌多少、漲多少?要不要停損停利?回測表(點開)</summary><div>亮燈隔天買、抱一年,<b>中間最多跌的中位數是 −7%,最多漲的中位數是 +25%</b>。最後有賺的,中間通常只跌 4% 左右;最後賠的,中間通常跌過 25%。</div>"
+          "<div><b>停利會變差</b>,大賺的那幾次會太早賣掉。<b>跌 10% 停損</b>平均少一點,但最差時賠得比較少,怕大賠的人可以用。</div>"
+          "<div class=lbw><table><tr><th style='text-align:left'>情況<th>筆數<th>平均<th>勝率<th>賺賠比<th>最差一成<th>2019 以前<th>2020 起</tr>" + TM
+          + "</table></div><div>營造公司 2 分以上,用收盤價算、含股利,已扣成本 0.47%。已扣掉皇昌 2023 年那次(一年漲 770%),不然平均會被拉高。上面兩組是事後才知道的結果,用來看手上的股票算不算正常,不能拿來當買進條件。只含現在還在交易的公司。以上是歷史統計/回測,不是投資建議。</div></details>")
     red, half = [], ""
     mem, td = J.get("mem", []), J.get("td", J["d"])
     age = lambda a: (datetime.strptime(td, "%Y-%m-%d") - datetime.strptime(a, "%Y-%m-%d")).days
@@ -258,7 +368,7 @@ def _lamp_html(J, link):
         half = f"<div class=alo><span class=dot></span>建設公司:目前沒有 3 分以上的{TA}</div>"
     if J["bd"] and J["win"]:
         t = f"<b>建設公司 優先順序</b>(排名 3 分以上,1 月底前買、抱到 {J['y']} 年 6 月底){B}"
-        R_ = rule([f"<b>何時買</b>:{J['y'] - 1} 年 10 月底到 {J['y']} 年 1 月底,而且 6/6 要持有中", f"<b>何時賣</b>:{J['y']} 年 6 月底,6 月中會在這裡提醒你",
+        R_ = rule([f"<b>何時買</b>:{J['y'] - 1} 年 10 月底到 {J['y']} 年 1 月底,而且 6/6 要持有中", f"<b>何時賣</b>:{J['y']} 年 6 月底,6 月中會在這裡提醒你", f"<b>警示亮多久</b>:只在 10 月底到隔年 1 月底亮,之後改成續抱提醒,到 {J['y']} 年 7 月底結束",
                    "<b>不要做</b>:2 月以後才追;交屋高峰過了還抱著;看到本益比或估值燈便宜就買", see])
         if six == "持有中":
             red.append((len(J["bd"]), t + "<div class=lsn>回測:3 分以上、6/6 持有中,1 月底買抱到 6 月底 47 筆,平均 +29.9%,勝率 87%,賺賠比 9.91,最差一成 −0%。多數集中在 2020 年以後,前段只有 6 筆</div>" + new("bd", J["bd"]) + TA + R_))
@@ -266,10 +376,10 @@ def _lamp_html(J, link):
             half = (f"<div class='alo half'><span class=dot></span><b>建設公司有 {len(J['bd'])} 檔排名 3 分以上,但{'6/6 出場中' if six else '讀不到 6/6 狀態'}:先觀察或只買小量</b>{B}"
                     "回測:3 分以上、6/6 出場中,1 月底買抱到 6 月底 29 筆,平均 +7.7%,勝率 69%,賺賠比 2.04,最差一成 −8%;6/6 持有中時 47 筆平均 +29.9%。等 6/6 買回再亮紅燈" + new("bd", J["bd"]) + TA + R_ + "</div>")
     if n2:
-        red.append((n2, f"<b>營造公司 優先順序</b>(本益比 13 倍以下、獲利比去年好,抱一年)<div class=lrs>{C}</div>" + (f"<div class=lsn style='margin-top:8px'><b>墊底,先不要買</b>:條件有過,但 0~1 分的回測 60 筆平均 −4.4%,勝率 38%,賺賠比 0.82,最差一成 −27%</div><div class=lrs>{C0}</div>" if C0 else "") + TB
+        red.append((n2, f"<b>營造公司 優先順序</b>(本益比 13 倍以下、獲利比去年好,抱一年)<div class=lrs>{C}</div>" + (f"<div class=lsn style='margin-top:8px'><b>墊底,先不要買</b>:條件有過,但 0~1 分的回測 60 筆平均 −4.4%,勝率 38%,賺賠比 0.82,最差一成 −27%</div><div class=lrs>{C0}</div>" if C0 else "") + TB + TD + TU + TM
                     + "<div class=lsn>整體回測:121 筆,平均 +19.6%,勝率 74%,賺賠比 2.23,最差一成 −13%;6/6 持有中或出場中,結果差不多。但 2019 年以前比較差(+5.1%、勝率 57%)。對照每月底都買是 +14.3%、勝率 60%</div>" + new("ct", [z for z in J["ct"] if z[7] >= 2])
-                    + rule(["<b>何時買</b>:亮燈就可以分批買,不用等 6/6,先從前面的名次看起", "<b>何時賣</b>:買進滿一年,從第一次亮燈算起,滿一年會在這裡提醒你",
-                            "<b>注意</b>:標 ⚠ 的是業外賺比較多,明年不一定還有"])))
+                    + rule(["<b>何時買</b>:亮燈就可以分批買,不用等 6/6,先從前面的名次看起", "<b>何時賣</b>:買進滿一年。網頁從記錄到亮燈那天開始算(最早 2026/12/27),滿一年會在這裡提醒你",
+                            "<b>標籤怎麼看</b>:📉 還在跌 = 訊號後到現在是跌的,條件還符合就可以分批買;漲多不追 = 訊號後漲 40% 以上;⚠ 跌超過 20% = 訊號時買的過去大多賠錢,先不要加碼;已滿一年 = 訊號時買的照規則到期", "<b>進場後最大漲、最大跌</b>:訊號那天的收盤價當進場價,看之後每天收盤最多漲跌多少,含股利", "<b>訊號日期</b>:用當時看得到的股價、月營收和財報公布期限往回推算,漲跌含配股配息。中間斷掉 5 個交易日以內算同一次", "<b>警示亮多久</b>:條件還符合就一直亮,不符合時下次更新熄掉。2014 年以來 83 次,中位數 88 天,約兩成不到 10 天。<b>熄燈不等於要賣</b>,上面有回測表", "<b>注意</b>:標 ⚠ 的是業外賺比較多,明年不一定還有"])))
     pend = ""
     H_ = [x for x in mem if x[0] == "bd" and not J["win"] and f"{x[6]}-02-01" <= td <= f"{x[6]}-07-31"]
     chip = lambda L: "<div class=lsw>" + "".join(nm(x[1], x[2], f"{md_(x[3])} 亮{'紅' if x[7] else '橘'}燈<br>{chg(x)}") for x in L) + "</div>"
@@ -503,7 +613,7 @@ def _fin(S):
             continue
         px = v["k"][-1][4] if v["k"] else None
         o[c] = {"sh": round(sh, 2), "own": round(sum(x[1] for x in yr) / sum(x[0] for x in yr) * 100, 1), "lr": round(lt[0], 1), "ln": round(lt[1], 2), "ltm": round(lt[1] / sh, 2),
-                "ey": ae[0][0][:4] if ae else "", "e25": ae[0][1] if ae else None, "q": q[-1], "qs": qs, "px": px, "pe": round(px / (lt[1] / sh), 1) if px and lt[1] > 0 else None,
+                "ey": ae[0][0][:4] if ae else "", "e25": ae[0][1] if ae else None, "eb": b[2] if b else None, "q": q[-1], "qs": qs, "px": px, "pe": round(px / (lt[1] / sh), 1) if px and lt[1] > 0 else None,
                 "xe": round((lt[1] - _core(lt[1], lt[2], lt[3])) / sh, 2), "ce": round(_core(lt[1], lt[2], lt[3]) / sh, 2), "xm": round(sum(x[1] - _core(x[1], x[3], x[4]) for x in yr) / sum(x[0] for x in yr) * 100, 2), "am": round(sum(x[4] * x[5] for x in v["k"][-60:]) / max(1, len(v["k"][-60:])) / 1000, 1), "r12": round(sum(x[1] for x in v["m"][-12:]), 1)}
     ind = statistics.median([o[c]["own"] for c in BD if c in o]) if any(c in o for c in BD) else 19
     for v in o.values():                                      # 業外占近四季 EPS 四分之一以上 → 提醒
@@ -755,7 +865,7 @@ m.un?"其中 "+n0(m.un)+" 億沒有季別,用業界比重 18/22/24/36% 攤到四
 $("en").innerHTML="<b>目前本益比</b> = 現價 ÷ 近四季 EPS。<b>完工後本益比</b> = 現價 ÷ "+Y+" 年完工案估計 EPS,下面是範圍。<span style='color:#1b7a3d'>綠色</span>比目前低,<span style='color:#b35c00'>橘色</span>比目前高。完工後的只算完工案,沒算成屋和其他收入,公司還有別的收入時會<b>偏高</b>;<b>建設公司本益比低不等於買點</b>,常常是獲利最高峰。<br>EPS 下面的小字是範圍:過去一半的案例落在入帳比例 60%~94%。<b>≈</b> 代表這家有金額沒公布季別,是用業界各季營收比重攤的。"+(no.length?"<br><b>沒列出:</b>"+no.map(E).join("、")+",金額還沒公布。":"")+"<br><b>用過去資料檢查:</b>2024~2026 年 15 筆「年初說要完工的金額」,最後變成營收的比例中位數 74%,但差很大,最低 12%(長虹 2026)、24%(華建 2026,只算到 11 月),最高 107%。用同樣方法回推 2024~2025 年 6 筆 EPS,平均差 17%,最差高估 43%。<br><b>各季是照完工季算,</b>實際交屋入帳常晚一季,第 4 季完工的常有一部分到隔年。沒有算進成屋、營造、代銷和配股稀釋。<br>估算,不是公司預測,也不是投資建議。"}
 $("et").onclick=e=>{if(e.target.closest(".sk"))return;const h=e.target.closest("th[data-k]"),t=e.target.closest(".r");if(h){const k=+h.dataset.k;if(k==EK)EA=-EA;else{EK=k;EA=k==7||k==8?1:-1}EP()}else if(t){EC=EC==t.dataset.c?null:t.dataset.c;EP()}};
 const CT=@@CT@@,CW=[.18,.24,.26,.32];let CK=1,CA=-1,CO=null;
-function CC(){const L=CT.filter(x=>x[2]).map(([c,n,f,h])=>{const N=(f.ln+f.lr*f.own/100)/2;return {c,n,f,h,N,E:N/f.sh,X:(f.xe+f.lr*f.xm/100/f.sh)/2,yr:h?h[0]/f.lr:null,ok:f.pe&&f.pe<=13&&f.ltm>f.e25&&f.am>=3}}),v=m=>[m.f.pe,m.E,m.N,m.yr,m.E>0?m.f.px/m.E:null,m.f.px][CK];L.sort((a,b)=>{const x=v(a),y=v(b);return x==null?1:y==null?-1:(x-y)*CA});const on=k=>" data-k="+k+(CK==k?" class=on":"")+" style='cursor:pointer'";
+function CC(){const L=CT.filter(x=>x[2]).map(([c,n,f,h])=>{const N=(f.ln+f.lr*f.own/100)/2;return {c,n,f,h,N,E:N/f.sh,X:(f.xe+f.lr*f.xm/100/f.sh)/2,yr:h?h[0]/f.lr:null,ok:f.pe&&f.pe<=13&&f.eb!=null&&f.ltm>f.eb&&f.am>=3}}),v=m=>[m.f.pe,m.E,m.N,m.yr,m.E>0?m.f.px/m.E:null,m.f.px][CK];L.sort((a,b)=>{const x=v(a),y=v(b);return x==null?1:y==null?-1:(x-y)*CA});const on=k=>" data-k="+k+(CK==k?" class=on":"")+" style='cursor:pointer'";
 $("cb").innerHTML="<div style='overflow-x:auto'><table class='y sm'><thead><tr><th class=l>公司<th"+on(5)+">股價<th"+on(1)+">2027 EPS<th"+on(0)+">目前<br>本益比<th"+on(4)+">2027<br>本益比<th"+on(2)+">淨利(億)<th>Q1<th>Q2<th>Q3<th>Q4<th"+on(3)+">在手</tr></thead><tbody>"+L.map(m=>"<tr class='r"+(CO==m.c?" sel":"")+"' data-c='"+m.c+"'><td class=l>"+sk(m.c,m.n)+pc(m.c)+"<td><span class=t style='color:#1a5fb4'>"+m.E.toFixed(2)+"</span>"+(m.X>=.05?"<small"+(m.X/m.E>=.25?" style='color:#c0392b;font-weight:700'":"")+">業外 "+m.X.toFixed(2)+"</small>":"")+"<td>"+(m.f.pe==null?"<span style='color:#c0392b'>虧損</span>":m.f.pe>=100?"100 以上":m.f.pe.toFixed(1))+"<td><span class=t style='color:"+(m.f.pe==null||m.f.px/m.E<m.f.pe?"#1b7a3d":"#b35c00")+"'>"+(m.E>0?m.f.px/m.E>=100?"100 以上":(m.f.px/m.E).toFixed(1):"—")+"</span><td><b>"+m.N.toFixed(1)+"</b>"+CW.map(w=>"<td>"+(m.E*w).toFixed(2)).join("")+"<td>"+(m.h?n0(m.h[0])+(m.h[1]?"":"*")+"<small>"+m.yr.toFixed(1)+" 年</small>":"—")+"</tr>"+(CO==m.c?"<tr class=x><td colspan=11><div class=xw>近四季 EPS "+m.f.ltm+"、營收 "+n0(m.f.lr)+" 億、淨利 "+m.f.ln.toFixed(1)+" 億;近三年淨利率 "+m.f.own+"%<br>估計淨利 =(近四季淨利 + 近四季營收 × 近三年淨利率)÷ 2 = <b>"+m.N.toFixed(1)+" 億</b>,÷ "+m.f.sh+" 億股 = <b>"+m.E.toFixed(2)+" 元</b>"+(m.X>=.05||m.X<=-.05?"<br>其中<b>業外約 "+m.X.toFixed(2)+" 元</b>、本業約 "+(m.E-m.X).toFixed(2)+" 元"+(m.f.xo?" <b style='color:#c0392b'>⚠ 業外占比高,不一定每年都有,先看本業那個數字</b>":""):"")+"<br>近四季 EPS 拆開:本業 "+m.f.ce+"、業外 "+m.f.xe+"<br>實際單季 EPS:"+m.f.qs.slice(-4).map(q=>q[0].replace("Q"," Q")+" <b>"+q[2]+"</b>(業外 "+q[3]+")").join("、")+"<br>現價 "+m.f.px+"、近四季本益比 "+(m.f.pe||"虧損")+(m.h?"<br>在手工程 "+n0(m.h[0])+" 億("+(m.h[1]?"還沒認列的餘額":"合約總額,包含已認列的部分")+","+m.h[2]+")<a target=_blank rel=noopener href='"+E(m.h[3])+"'>來源</a>":"")+"</div></td></tr>":"")).join("")+"</tbody></table></div>";
 $("cn").innerHTML="<b>目前本益比</b> = 現價 ÷ 近四季 EPS;<b>2027 本益比</b> = 現價 ÷ 左邊估計的 2027 EPS。<span style='color:#1b7a3d'>綠色</span>比目前低,<span style='color:#b35c00'>橘色</span>比目前高。<br><b>在手</b>:在手工程億元,下面是大約可以做幾年;* 是合約總額,包含已認列的部分,年數會偏高。<br><b>業外</b>:EPS 裡估計來自投資、處分資產、利息等本業以外的部分,用「稅後淨利 − 營業利益 × 80%」推算,<b>不是公司公布的數字</b>。以前虧損、現在少繳稅的公司(像新建)會被高估。<b style='color:#c0392b'>紅字</b>代表占四分之一以上。<br><b>準確度:</b>用同樣方法回推 2016~2025 年 85 筆,EPS 誤差中位數 35%,只能看大概。季別用營造業過去各季淨利比重 18/24/26/32% 攤。沒有假設營收成長。<br>股價、財報資料到 @@SD@@。估算,不是投資建議。";
 /* 現在符合回測條件的公司 */

@@ -659,7 +659,9 @@ def fetch_poi():
 # 政府檔案匯出時,Big5 沒有的字會變成「?」。這裡只放查得到出處的正確案名:(縣市, 原始案名) → 案名
 NAME_FIX = {("臺中市", "勝美?上安"): "勝美上安", ("臺中市", "鉅陞大?"): "鉅陞大藴", ("臺中市", "國雄無?"): "國雄無双", ("臺中市", "?楓"): "秴楓",
             ("臺中市", "鼎泰上?"): "鼎泰上珹", ("臺中市", "聯?馨"): "聯悦馨", ("臺中市", "華固豐?"): "華固豐滙", ("臺中市", "華固頂?"): "華固頂滙",
-            ("臺南市", "國城?實"): "國城寳實", ("臺南市", "?讀耶魯"): "悦讀耶魯", ("新竹縣", "森?"): "森藴", ("臺北市", "衡?"): "衡岄", ("高雄市", "中山鉑?"): "中山鉑悦"}      # 出處:591、樂居、工商時報、聯合報(2026-12-27 查)
+            ("臺南市", "國城?實"): "國城寳實", ("臺南市", "?讀耶魯"): "悦讀耶魯", ("新竹縣", "森?"): "森藴", ("臺北市", "衡?"): "衡岄", ("高雄市", "中山鉑?"): "中山鉑悦",
+            # 2026-12-28 查 591、樂居、臺北市地政局契約書(建商、戶數、地點都對得上)
+            ("新北市", "寶亞鴻公?"): "寶亞鴻公舘", ("新北市", "寶亞世界公?"): "寶亞世界公舘", ("新北市", "初見?未來"): "初見・未來", ("臺北市", "達麗河?"): "達麗河藴", ("新竹縣", "新祐京?"): "新祐京壐", ("臺北市", "崧?"): "崧喆", ("臺北市", "成華織心?"): "成華織心画", ("桃園市", "?讀伊頓"): "悦讀伊頓", ("桃園市", "鵬躍?"): "鵬躍瀞", ("新北市", "合康世紀?"): "合康世紀滙", ("桃園市", "京澄卓?"): "京澄卓閲", ("苗栗縣", "誠佳?學"): "誠佳喆學", ("新竹市", "竹慶?見"): "竹慶嶾見", ("臺北市", "漢皇城?"): "漢皇城双", ("新北市", "宏道仁?"): "宏道仁滙", ("臺北市", "睿泰?"): "睿泰絵", ("臺北市", "首泰大?"): "首泰大喆", ("臺北市", "松江.桓?"): "松江.桓榀", ("臺北市", "敦南詠?"): "敦南詠楽"}      # 出處:591、樂居、工商時報、聯合報(2026-12-27 查)
 
 
 def _qre(n):
@@ -682,8 +684,33 @@ def _name(c, n, other=""):
     return re.sub(r"[?？]", "□", n)
 
 
+# 實價登錄打錯字、同區只有這一案對得上的(看字形或讀音就知道是同一案,2026-12-28 逐一看過)
+ALIAS = {("后里區", "輕嵩美光2"): "輕崧美光2", ("新莊區", "大亮攸熙 YOSHI"): "大亮攸煦YOSHI", ("桃園區", "匯聚-末央區"): "匯聚-未央區",
+         ("八德區", "吉富樸苑"): "吉富璞苑", ("苑裡鎮", "院裡墅"): "苑裡墅"}
+_CV = str.maketrans("悦褔藴滙寳双", "悅福蘊匯寶雙")
+_CN = {x: i for i, x in enumerate("〇一二三四五六七八九")}
+
+
+def _can(t):
+    """案名的比對用寫法:去掉空白標點和「建設、開發、公司」這類字,異體字、第二期/2期/NO.2 統一。寫法不同但其實同名的,會變成一樣"""
+    t = _norm(t).translate(_CV)
+    t = re.sub(r"[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]", lambda m: str((lambda a, x, b: (_CN.get(a, 1) * 10 if x else 0) + _CN.get(b if x else a, 0))(*m[0].partition("十"))), t)
+    t = re.sub(r"第?(\d+)期", r"\1", re.sub(r"n[o0](?=\d)", "", t))
+    t = re.sub(r"(?<=[^a-z])ii$", "2", t)
+    return re.sub(r"股份|有限|公司|建設|開發", "", t) or t
+
+
+def _same(d, n, r):
+    """成交資料的案名 n 和備查列 r 是不是同一個名字(寫法不同、缺字、前面多了建商名都算);只是互相包含的不算,可能是不同棟或不同期"""
+    a, b = _can(ALIAS.get((d, n), n)), _can(r[1])
+    if a == b or (re.search(r"[?？]", n) and (q := _qre(n)) and q.fullmatch(re.sub(r"\s+", "", r[1]))) or (re.search(r"[?？]", r[1]) and (q := _qre(r[1])) and q.fullmatch(re.sub(r"\s+", "", n))):
+        return True
+    x, y = sorted((a, b), key=len)
+    return len(x) >= 2 and x != y and y.endswith(x) and len(y) - len(x) >= 2 and y[:-len(x)] in _norm(r[2])
+
+
 def _matcher(rows):
-    """建案名 → 備查列。先比同區同名,再比全縣唯一同名,最後同區只有一案互相包含"""
+    """建案名 → 備查列。先比同區同名,再比全縣唯一同名,再比同區換寫法後同名,最後同區只有一案互相包含"""
     ix, ix2 = {}, {}
     for r in sorted(rows, key=lambda r: r[4]):
         k = _norm(r[1])
@@ -693,6 +720,9 @@ def _matcher(rows):
     def f(d, n):
         k = _norm(n)
         r = ix.get((d, k)) or (next(iter(ix2[k].values())) if len(ix2.get(k, {})) == 1 else None)
+        if not r:                                               # 寫法不同、錯字、前面多了建商名
+            z = [y for (a, _), y in ix.items() if a == d and _same(d, n, y)]
+            r = z[0] if len(z) == 1 else None
         if not r and len(k) >= 3:
             z = [y for (a, x), y in ix.items() if a == d and len(x) >= 3 and (x in k or k in x)]
             r = z[0] if len(z) == 1 else None
@@ -1260,6 +1290,24 @@ def _deal_note():
     return f"<div class='pst {d['st']}'><b>{t}</b> {e}</div>"
 
 
+def _vol_price():
+    """成交量圖疊加的全國房價指數 [[年月, 指數, 年增%, 標示, 來源], ...]。2020Q1 起內政部住宅價格指數(每季);更早用信義房價指數(每年第 4 季),
+    以 2020Q4 兩者相等換算接起來"""
+    H = {r["q"]: _num(r["全國"]) for r in _load("house_hpi.csv")}
+    if not H.get("2020Q4"):
+        return []
+    k = H["2020Q4"] / SINYI[2020]
+    o = [[f"{y}-12", round(SINYI[y] * k, 1), round(_pct(SINYI[y], SINYI[y - 1]), 1), f"{y}Q4", 0] for y in sorted(SINYI) if y - 1 in SINYI and y < 2020]
+    for q in sorted(H):
+        if H[q]:
+            y, n = int(q[:4]), int(q[-1])
+            p = H.get(f"{y - 1}Q{n}")
+            if y == 2020 and n == 4:
+                p = SINYI[2019] * k
+            o.append([f"{y}-{n * 3:02d}", H[q], round(_pct(H[q], p), 1) if p else None, q, 1])
+    return o
+
+
 def _nat_price():
     """全國房價年增:官方 = 信義指數(每年第 4 季,~2020)接內政部住宅價格指數(每季,2021~);成交 = 實價登錄中古屋單價,各縣市依筆數加權。
     標示:r 在跌(年跌 ≥2%)/ o 觀察(連兩季沒再破底)/ g 止穩(比最深縮小 ≥2 個百分點或轉正)。回傳 (官方, 成交, {季: 代碼}, 現況)"""
@@ -1477,7 +1525,7 @@ def _broker_html():
     zl = lambda n, f: "" if not (z := _bt_stat([r[6][4] for r in bt if f(r) and 4 in r[6]])) else f"<small>{n},持有 1 年:勝率 {z['win']:.0f}%・賺賠比 {pr(z)}・平均 {z['avg']:+.1f}%・{z['n']} 筆</small>"
     zs = zl("回穩", grp[2][1]) + zl("年增轉正", grp[4][1]) + zl("全部(對照)", grp[0][1])
     card = f"""<div class=cd id=bkc><h3>🏢 房仲家數 × 房價</h3>{_nat_note()}{_deal_note()}<div class=rd id=kr></div><svg id=ks viewBox="0 0 760 620"></svg>
-<div class=lg><span><i style="background:#5a32a3;height:3px;vertical-align:4px"></i>家數年增率</span><span><i style="background:#e67e22;height:3px;vertical-align:4px"></i>房價年漲跌(官方指數)</span><span><i style="height:0;border-top:2.5px dashed #f0a860;vertical-align:4px"></i>實價登錄中古屋</span><span><i style="background:#d9534f"></i><i style="background:#2e9e5b;margin-left:-3px"></i>家數季增/季減</span><span><i style="background:#8a94a6"></i>每季退會家數</span><span><i style="background:#e8e8ee"></i>年減期間</span><span style="color:#1e8449;font-weight:700">● 回穩</span><span style="color:#e60000;font-weight:700">● 年增轉正(確認)</span><span style="color:#ef7d00;font-weight:700">○ 季增轉正</span><span><b>▲▼ 是成交量:</b><b style="color:#d32f2f">▼ 量縮</b>　<b style="color:#ef7d00">◆ 止跌(觀察)</b>　<b style="color:#1e8449">▲ 回升</b></span><span><b>方塊是房價:</b><b style="color:#d32f2f">■ 在跌</b>　<b style="color:#ef7d00">■ 觀察</b>　<b style="color:#1e8449">■ 止穩</b></span><span><b>空心方塊、★ 是實價登錄(虛線):</b><b style="color:#d32f2f">□ 在跌</b>　<b style="color:#ef7d00">□ 觀察</b>　<b style="color:#b8560a">★ 落底</b>　<b style="color:#1e8449">□ 確認</b></span></div>
+<div class=lg><span><i style="background:#5a32a3;height:3px;vertical-align:4px"></i>家數年增率</span><span><i style="background:#e67e22;height:3px;vertical-align:4px"></i>房價年漲跌(官方指數)</span><span><i style="height:0;border-top:2.5px dashed #0899b8;vertical-align:4px"></i>實價登錄中古屋</span><span><i style="background:#d9534f"></i><i style="background:#2e9e5b;margin-left:-3px"></i>家數季增/季減</span><span><i style="background:#8a94a6"></i>每季退會家數</span><span><i style="background:#e8e8ee"></i>年減期間</span><span style="color:#1e8449;font-weight:700">● 回穩</span><span style="color:#e60000;font-weight:700">● 年增轉正(確認)</span><span style="color:#ef7d00;font-weight:700">○ 季增轉正</span><span><b>▲▼ 是成交量:</b><b style="color:#d32f2f">▼ 量縮</b>　<b style="color:#ef7d00">◆ 止跌(觀察)</b>　<b style="color:#1e8449">▲ 回升</b></span><span><b>方塊是房價:</b><b style="color:#d32f2f">■ 在跌</b>　<b style="color:#ef7d00">■ 觀察</b>　<b style="color:#1e8449">■ 止穩</b></span><span><b>空心方塊、★ 是實價登錄(虛線):</b><b style="color:#d32f2f">□ 在跌</b>　<b style="color:#ef7d00">□ 觀察</b>　<b style="color:#b8560a">★ 落底</b>　<b style="color:#1e8449">□ 確認</b></span></div>
 <div class=nt><b>方塊看房價:</b>官方指數年跌超過 2% 標「在跌」,連兩季沒再破底標「觀察」,比最深縮小 2 個百分點以上或轉正才標「止穩」。官方指數 2020 年以前是信義指數(一年一點),之後是內政部指數(每季);虛線的實價登錄比較早反應,但受成交物件影響,只當參考。<b>★ 落底</b>是那一波單季最低點,要等「□ 確認」(兩季平均比最深縮小 2 個百分點以上)後才回頭標上去,當下看不出來。2008 年以來只有兩段明顯下跌,<b>樣本太少,不能當買賣訊號</b>。<br><b>成交量</b>用全國移轉棟數近 6 個月和一年前比:少 5% 以上是「量縮」,量縮後回到 ±5% 以內是「止跌(觀察)」,再增加到 5% 以上才是「回升」。量通常比房價早動,但假訊號不少。<br><b>圓點看房仲,先綠後紅:</b>回穩(綠)是年減最深超過 5%、再縮小 2 個百分點以上;年增轉正(紅)比較慢,當確認。橘圈是季增第一次轉正。它們反映市場冷熱,<b>不是特別好的買點</b>(看下面回測)。季增有季節性,第 4 季退會通常最多。<br>
 2020 Q3 以前是內政部經紀業備查家數,之後改用房仲全聯會會員家數;兩者重疊的 5 年,年增率走勢幾乎一樣(相關 0.99)。增減已排除中途才加入的嘉義縣、澎湖縣、金門縣。</div>
 {stl}
@@ -1795,6 +1843,7 @@ def _builder(t):
     a = re.sub(r"[?？]", "□", a.replace("\uf6e2", "·"))
     if a.startswith("聯□建設"):
         return "聯悦建設"
+    a = a.replace("豐□建設", "豐滙建設")
     return re.sub(r"(股份|股分|股費)?(有限)?(公司.*)?$", "", re.sub(r"\s+", "", a)).strip() or a
 
 
@@ -1940,14 +1989,27 @@ def _presale():
     for c, a in pres["proj"].items():
         mf = _matcher(case[c]) if c in case else (lambda d, n: None)
         for d, dd in a.items():
-            L = []
-            for n, v in dd.items():
+            L, mg = [], {}
+            for n, v in dd.items():                          # 同一案用不同寫法登錄的,合成一列
+                f = mf(d, n)
+                mg.setdefault(("r", _uid(c, f) if len(f) >= 8 else f[1]) if f and _same(d, n, f) else ("n", _can(n) if not re.search(r"[?？]", n) else n), []).append((n, v))
+            for g in mg.values():
+                g.sort(key=lambda x: (bool(re.search(r"[?？]", x[0])), -sum(q[0] for q in x[1].values())))
+                n, v = g[0]
+                if len(g) > 1:
+                    v = {}
+                    for k in {k for _, x in g for k in x}:
+                        z = [x[k] for _, x in g if k in x]
+                        wa = lambda i, nd: None if not (y := [(q[i], q[0]) for q in z if q[i] is not None]) else round(sum(a * b for a, b in y) / sum(b for _, b in y), nd)
+                        v[k] = [sum(q[0] for q in z), wa(1, 1), wa(2, 0)]
                 w = [v[k] for k in s4 if k in v]
                 if not w:
                     continue
                 m = sum(x[0] for x in w)
                 av = lambda i, r: None if not (z := [(x[i], x[0]) for x in w if x[i] is not None]) else round(sum(a * b for a, b in z) / sum(b for _, b in z), r)
                 f, nm2 = mf(d, n), ""
+                if f and len(g) > 1 and _same(d, n, f):
+                    n = f[1]
                 if f:
                     uid = _uid(c, f) if len(f) >= 8 else ""
                     if uid:
@@ -2161,7 +2223,7 @@ def render(out="docs/house.html"):
         return ("<br>" + "".join(f"<span class='sc {k} ctg'>{t}</span>" for k, t in a)) if a else ""
     cn_tbl = re.sub(r"##(.+?)##", _tags, re.sub(r" @@.+?@@", "", cn_tbl))
     lo_i = {c: [oi[k] for q in st_js.get("loq", {}).get(c, []) if (k := f"{q // 4}Q{q % 4 + 1}") in oi] for c in oh}
-    js = json.dumps({"vm": [list(x) for x in _vol_marks().values()], "lo": lo_i, "bk": bk_js, "st": st_js, "ps": ps_js, "oe": oe, "q": Q, "h": H, "oq": oq, "oh": oh, "v": vol, "rq": RQ, "low": RATE_LOW, "dq": dq, "dist": DIST}, ensure_ascii=False).replace("<", "\\u003c")
+    js = json.dumps({"vp": _vol_price(), "vm": [list(x) for x in _vol_marks().values()], "lo": lo_i, "bk": bk_js, "st": st_js, "ps": ps_js, "oe": oe, "q": Q, "h": H, "oq": oq, "oh": oh, "v": vol, "rq": RQ, "low": RATE_LOW, "dq": dq, "dist": DIST}, ensure_ascii=False).replace("<", "\\u003c")
     now = datetime.now(TW).strftime("%Y/%m/%d %H:%M")
     hn = H["全國"]
     _pn = _pipe("render")
@@ -2219,9 +2281,10 @@ td{{-webkit-tap-highlight-color:transparent}}tr.pk>td{{background:#fff3c4!import
 <div class=nt>住宅價格指數是內政部用實價登錄算的「同品質房子」價格變化,看的是中古屋與新成屋,不含預售。按表頭可以排序。</div></div>
 
 {bt_card}<div class=cd id=vsc><h3>📊 成交量:全國每月建物買賣移轉棟數(柱)與近 12 個月合計(線)</h3>
+<div class=md id=vpb><span role=button tabindex=0>疊加房價</span></div>
 <div class=rd id=vr>手指/滑鼠移到圖上看數字</div><svg id=vs viewBox="0 0 760 280"></svg>
-<div class=lg><span><b style="color:#d32f2f">▼ 量縮</b>　<b style="color:#ef7d00">◆ 止跌(觀察)</b>　<b style="color:#1e8449">▲ 回升</b></span><span>近 6 個月和一年前比,差 5% 以上才算</span></div>
-<div class=nt>近 12 個月合計可以去掉季節性(2 月過年、12 月趕交屋)。2024 年 9 月起第七波信用管制,12 個月合計從約 35 萬棟掉到 26 萬棟上下。</div></div>
+<div class=lg><span><b style="color:#d32f2f">▼ 量縮</b>　<b style="color:#ef7d00">◆ 止跌(觀察)</b>　<b style="color:#1e8449">▲ 回升</b></span><span>近 6 個月和一年前比,差 5% 以上才算</span><span id=vpl style="color:#00838f;font-weight:700"><i class=ln style="border-top-color:#00838f"></i>全國房價指數(最右邊刻度)</span></div>
+<div class=nt>近 12 個月合計可以去掉季節性(2 月過年、12 月趕交屋)。2024 年 9 月起第七波信用管制,12 個月合計從約 35 萬棟掉到 26 萬棟上下。<br>房價指數:2020 年起是內政部住宅價格指數(每季,公布比成交量晚);2019 年以前是信義房價指數(每年一點),換算後接在一起,看長期方向就好。</div></div>
 
 {st_card}
 <div class=cd id=cnc><h3>🗺 {cn_title}</h3>
@@ -2271,7 +2334,7 @@ function axis(svg,W,H,L,R,T,B,lo,hi,fmt,n){{svg.setAttribute("viewBox","0 0 "+W+
 function hover(svg,W,L,R,n,cb,rd){{const ln=el("line",{{y1:0,y2:9999,stroke:"#999","stroke-dasharray":"3 3",visibility:"hidden","pointer-events":"none"}},svg);
  function mv(ev){{const r=svg.getBoundingClientRect(),cx=(ev.touches?ev.touches[0].clientX:ev.clientX);const x=(cx-r.left)/r.width*W;
   let i=Math.round((x-L)/(W-L-R)*(n-1));i=Math.max(0,Math.min(n-1,i));const xx=L+i*(W-L-R)/(n-1);ln.setAttribute("x1",xx);ln.setAttribute("x2",xx);ln.setAttribute("visibility","visible");rd.innerHTML=cb(i)}}
- const base=rd.innerHTML,lock=()=>{{const w=rd.clientWidth;if(!w)return;const g=rd.cloneNode(false);g.removeAttribute("id");g.style.cssText="position:absolute;visibility:hidden;min-height:0;width:"+w+"px";rd.parentNode.appendChild(g);let h=0;for(let i=0;i<n;i+=Math.max(1,Math.floor(n/60))){{g.innerHTML=cb(i);h=Math.max(h,g.offsetHeight)}}g.innerHTML=base;h=Math.max(h,g.offsetHeight);g.remove();rd.style.minHeight=h+"px"}};lock();
+ const base=rd.innerHTML,lock=()=>{{const w=rd.clientWidth;if(!w)return;const g=rd.cloneNode(false);g.removeAttribute("id");g.style.cssText="position:absolute;visibility:hidden;min-height:0;width:"+w+"px";rd.parentNode.appendChild(g);let h=0;for(let i=0;i<n;i+=Math.max(1,Math.floor(n/300))){{g.innerHTML=cb(i);h=Math.max(h,g.offsetHeight)}}g.innerHTML=base;h=Math.max(h,g.offsetHeight);g.remove();rd.style.minHeight=h+"px"}};lock();
  let lt=0;svg.addEventListener("touchend",()=>lt=Date.now(),{{passive:true}});svg.addEventListener("mouseleave",()=>{{if(Date.now()-lt<800)return;ln.setAttribute("visibility","hidden");rd.innerHTML=base}});
  svg.addEventListener("mousemove",mv);svg.addEventListener("touchmove",mv,{{passive:true}});svg.addEventListener("touchstart",mv,{{passive:true}})}}
 const MK={{L:["#b8560a","落底"],g:["#1e8449","回穩"],o:["#ef7d00","待觀察"],r:["#d32f2f","在跌"]}};
@@ -2309,14 +2372,20 @@ function drawH(){{const svg=document.getElementById("hs"),rd=document.getElement
 function chipsH(){{const hc=document.getElementById("hc");hc.innerHTML="";Object.keys(MODE=="o"?D.oh:D.h).forEach(c=>{{const s=document.createElement("span");s.textContent=c;s.style.borderColor=COL[c];s.style.color=COL[c];const zz=(D.st.m||{{}})[c];if(MODE=="o"&&MK[zz])s.innerHTML=esc(c)+" <b style='color:"+MK[zz][0]+";font-size:11px'>●"+MK[zz][1]+"</b>";
  if(!on.has(c))s.className="off";s.onclick=()=>{{on.has(c)?on.delete(c):on.add(c);s.className=on.has(c)?"":"off";drawH()}};hc.appendChild(s)}})}}
 document.querySelectorAll("#md span").forEach(b=>{{b.className=b.dataset.m==MODE?"on":"";b.onclick=()=>{{if(b.dataset.m=="o"&&!D.oq.length)return;MODE=b.dataset.m;document.querySelectorAll("#md span").forEach(x=>x.className=x==b?"on":"");run(()=>{{chipsH();drawH()}})}}}});run(()=>{{chipsH();drawH()}});
-run(function(){{const svg=document.getElementById("vs"),W=WW,H=WW<600?260:280,L=44,R=40,T=10,B=24,v=D.v,n=v.length;
+let PV=1;try{{PV=localStorage.getItem("vp")==="0"?0:1}}catch(e){{}}
+const drawV=()=>{{const s0=document.getElementById("vs"),svg=s0.cloneNode(false);s0.replaceWith(svg);const po=PV&&(D.vp||[]).length,W=WW,H=WW<600?260:280,L=WW<600?34:44,R=po?74:40,T=10,B=24,v=D.v,n=v.length;
  let sm=0;for(let i=11;i<n;i++){{let a=0;for(let j=i-11;j<=i;j++)a+=v[j][1];sm=Math.max(sm,a)}}const hi=Math.ceil(Math.max(...v.map(d=>d[1]),sm/10)/1e4)*1e4,X=i=>L+i*(W-L-R)/(n-1),Y=x=>T+(hi-x)/hi*(H-T-B);axis(svg,W,H,L,R,T,B,0,hi,x=>(x/1e4).toFixed(0)+"萬",hi/1e4);
  const bw=Math.max(1,(W-L-R)/n-1.2);v.forEach((d,i)=>{{el("rect",{{x:X(i)-bw/2,y:Y(d[1]),width:bw,height:H-B-Y(d[1]),fill:"#b9a6e3"}},svg);
   if(d[0].endsWith("-01")){{const t=el("text",{{x:X(i),y:H-6,"font-size":10,fill:"#888","text-anchor":"middle"}},svg);t.textContent=d[0].slice(2,4)}}}});
- const s=[];for(let i=11;i<n;i++){{let a=0;for(let j=i-11;j<=i;j++)a+=v[j][1];s.push([i,a])}};const hi2=hi*10,Y2=x=>T+(hi2-x)/hi2*(H-T-B);
+ const s=[];for(let i=11;i<n;i++){{let a=0;for(let j=i-11;j<=i;j++)a+=v[j][1];s.push([i,a])}};const hi2=hi*10,Y2=x=>T+(hi2-x)/hi2*(H-T-B),PQ=[];
+ if(D.vp){{let c=null;const M=Object.fromEntries(D.vp.map(z=>[z[0],z]));v.forEach((d,i)=>{{c=M[d[0]]||c;PQ[i]=c}})}}
  el("polyline",{{points:s.map(([i,a])=>X(i).toFixed(1)+","+Y2(a).toFixed(1)).join(" "),fill:"none",stroke:"#5a32a3","stroke-width":2.2}},svg);
  Array.from({{length:hi/1e4}},(_,k)=>(k+1)*1e5).forEach(x=>{{const t=el("text",{{x:W-R+4,y:Y2(x)+3,"font-size":10,fill:"#5a32a3"}},svg);t.textContent=(x/1e4)+"萬"}});
- const S=Object.fromEntries(s),VM={{}};let vp=-99;(D.vm||[]).forEach(([k,z],j)=>{{const i=v.findIndex(d=>d[0]==k);if(i<0)return;VM[i]=z;const y=S[i]?Y2(S[i]):Y(v[i][1]);vmk(svg,X(i),y,z);const last=j==D.vm.length-1;if(last||X(i)-vp>(WW<600?70:58)&&X(n-1)-X(i)>70){{vp=X(i);const t=el("text",{{x:Math.min(X(i),W-R-26),y:y-12,"font-size":10.5,"font-weight":700,fill:VK[z][0],"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke","pointer-events":"none"}},svg);t.textContent=VK[z][1]+(last&&z=="o"?"(觀察)":"")}}}});hover(svg,W,L,R,n,i=>"<b>"+v[i][0].replace("-","/")+"</b> 當月 "+v[i][1].toLocaleString()+" 棟"+(S[i]?"　近 12 月合計 "+(S[i]/1e4).toFixed(1)+" 萬棟":"")+vmT(VM[i]),document.getElementById("vr"))}});
+ if(po){{const P=D.vp.map(z=>[v.findIndex(d=>d[0]==z[0]),z[1]]).filter(z=>z[0]>=0),pl=Math.floor(Math.min(...P.map(z=>z[1]))/20)*20,ph=Math.ceil(Math.max(...P.map(z=>z[1]))/20)*20,PY=x=>T+(ph-x)/(ph-pl)*(H-T-B);
+  el("polyline",{{points:P.map(z=>X(z[0]).toFixed(1)+","+PY(z[1]).toFixed(1)).join(" "),fill:"none",stroke:"#fff","stroke-width":4.5,opacity:.75}},svg);el("polyline",{{id:"vpp",points:P.map(z=>X(z[0]).toFixed(1)+","+PY(z[1]).toFixed(1)).join(" "),fill:"none",stroke:"#00838f","stroke-width":2.3,"stroke-dasharray":"6 4"}},svg);
+  for(let x=pl;x<=ph;x+=20){{const t=el("text",{{x:W-4,y:PY(x)+3,"font-size":10,fill:"#00838f","text-anchor":"end"}},svg);t.textContent=x}}}}
+ const S=Object.fromEntries(s),VM={{}};let vp=-99;(D.vm||[]).forEach(([k,z],j)=>{{const i=v.findIndex(d=>d[0]==k);if(i<0)return;VM[i]=z;const y=S[i]?Y2(S[i]):Y(v[i][1]);vmk(svg,X(i),y,z);const last=j==D.vm.length-1;if(last||X(i)-vp>(WW<600?70:58)&&X(n-1)-X(i)>70){{vp=X(i);const t=el("text",{{x:Math.min(X(i),W-R-26),y:y-12,"font-size":10.5,"font-weight":700,fill:VK[z][0],"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke","pointer-events":"none"}},svg);t.textContent=VK[z][1]+(last&&z=="o"?"(觀察)":"")}}}});hover(svg,W,L,R,n,i=>"<b>"+v[i][0].replace("-","/")+"</b> 當月 "+v[i][1].toLocaleString()+" 棟"+(S[i]?"　近 12 月合計 "+(S[i]/1e4).toFixed(1)+" 萬棟":"")+vmT(VM[i])+(po&&PQ[i]?"<br><span style='color:#00838f'>房價指數 <b>"+PQ[i][1].toFixed(1)+"</b>("+PQ[i][3]+(PQ[i][2]==null?"":",年"+(PQ[i][2]<0?"減 ":"增 ")+Math.abs(PQ[i][2]).toFixed(1)+"%")+")</span>":""),document.getElementById("vr"));
+ const b=document.querySelector("#vpb span");b.className=PV?"on":"";b.textContent=PV?"✓ 疊加房價":"疊加房價";document.getElementById("vpl").style.display=PV?"":"none";b.onclick=()=>{{PV=1-PV;try{{localStorage.setItem("vp",PV)}}catch(e){{}}document.getElementById("vr").textContent="手指/滑鼠移到圖上看數字";drawV()}};b.onkeydown=e=>{{if(e.key=="Enter"||e.key==" "){{e.preventDefault();b.click()}}}}}};run(drawV);
 run(function(){{const svg=document.getElementById("ks");if(!svg)return;const rd=document.getElementById("kr"),b=D.bk,n=b.length,W=WW,m=WW<600,L=36,R=12,T=16,H1=m?200:230,T4=T+H1+28,H4=m?92:104,T2=T4+H4+28,H2=m?74:84,T3=T2+H2+28,H3=m?54:64,H=T3+H3+20;
  svg.setAttribute("viewBox","0 0 "+W+" "+H);const X=i=>L+i*(W-L-R)/(n-1),hw=(W-L-R)/(n-1)/2,PU="#5a32a3",OR="#e67e22";
  const all=[];b.forEach(r=>[r[1],r[3],r[11]].forEach(v=>v!=null&&all.push(v)));const lo=Math.floor(Math.min(...all)/5)*5,hi=Math.ceil(Math.max(...all)/5)*5,Y=v=>T+(hi-v)/(hi-lo)*H1;
@@ -2332,7 +2401,7 @@ run(function(){{const svg=document.getElementById("ks");if(!svg)return;const rd=
   if(r[5]!=null)el("rect",{{x:X(i)-hw*.75,width:hw*1.5,y:Y3(r[5]),height:Y3(0)-Y3(r[5]),fill:r[9]?"#c3c9d4":"#8a94a6"}},svg)}});
  const fo=b.findIndex(r=>r[5]!=null);if(fo>4)tx((L+X(fo))/2,Y3(0)-8,"2015 年起才有",{{"text-anchor":"middle"}});
  const pl=(k,c)=>el("polyline",{{points:b.map((r,i)=>r[k]==null?"":X(i).toFixed(1)+","+Y(r[k]).toFixed(1)).filter(x=>x).join(" "),fill:"none",stroke:c,"stroke-width":2.2}},svg);
- el("polyline",{{points:b.map((r,i)=>r[11]==null?"":X(i).toFixed(1)+","+Y(r[11]).toFixed(1)).filter(x=>x).join(" "),fill:"none",stroke:"#f0a860","stroke-width":1.6,"stroke-dasharray":"4 3"}},svg);pl(3,OR);pl(1,PU);el("circle",{{cx:X(n-1),cy:Y(b[n-1][1]),r:3,fill:PU}},svg);
+ el("polyline",{{points:b.map((r,i)=>r[11]==null?"":X(i).toFixed(1)+","+Y(r[11]).toFixed(1)).filter(x=>x).join(" "),fill:"none",stroke:"#0899b8","stroke-width":1.9,"stroke-dasharray":"5 3"}},svg);pl(3,OR);pl(1,PU);el("circle",{{cx:X(n-1),cy:Y(b[n-1][1]),r:3,fill:PU}},svg);
  const dot=(x,y,c)=>el("circle",{{cx:x,cy:y,r:5.5,fill:c,stroke:"#fff","stroke-width":1.6}},svg),lb=(x,y,t,c)=>tx(x,y,t,{{fill:c,"font-size":10.5,"font-weight":700,"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke"}});
  b.forEach((r,i)=>{{if(r[6])el("circle",{{cx:X(i),cy:Y2(0),r:4,fill:"#fff",stroke:"#ef7d00","stroke-width":2.2}},svg);
   if(r[10]){{dot(X(i),Y(r[1]),"#1e8449");lb(X(i)+14,Y(r[1])+17,"回穩","#1e8449")}}
@@ -2344,7 +2413,7 @@ run(function(){{const svg=document.getElementById("ks");if(!svg)return;const rd=
  b.forEach((r,i)=>{{if(r[12])mkL(svg,X(i),Y(r[3]),r[12],W,ob,{{r:"房價在跌",o:"房價觀察",g:"房價止穩"}}[r[12]])}});
  {{const vb=[];b.forEach((r,i)=>r[14]&&vb.push([i,r[14]]));vb.forEach(([i,z])=>{{const v=b[i][13],y=Y4(v)+(v<0?10:-10);vmk(svg,X(i),Math.max(T4-2,Math.min(T4+H4+2,y)),z)}});let px=-99;vb.forEach(([i,z],k)=>{{const last=k==vb.length-1;if(!last&&(m||X(i)-px<46||vb[k+1]&&X(vb[vb.length-1][0])-X(i)<60))return;px=X(i);const v=b[i][13],y=Y4(v)+(v<0?25:-18),t=tx(last?Math.min(X(i),W-R-24):X(i),Math.max(T4+8,Math.min(T4+H4+13,y)),VK[z][1]+(last&&z=="o"?"(觀察)":""),{{fill:VK[z][0],"font-size":10.5,"font-weight":700,"text-anchor":"middle",stroke:"#fff","stroke-width":3,"paint-order":"stroke"}})}})}}
  const sg=v=>(v>0?"+":"")+v.toFixed(1)+"%",pr=b.map((r,i)=>b.slice(Math.floor(i/4)*4,Math.floor(i/4)*4+4).map(z=>z[3]).find(v=>v!=null));
- const cb=i=>{{const r=b[i];return "<b>"+r[0]+"</b> <span style='color:"+PU+"'>"+r[4].toLocaleString()+" 家"+(r[1]==null?"":",年增 "+sg(r[1]))+"</span>"+(r[2]!=null?"　<span style='color:"+(r[2]<0?"#2e9e5b":"#d9534f")+"'>季增 "+sg(r[2])+"</span>":"")+(r[5]!=null?"　<span style='color:#5f6b7e'>"+(r[9]?"本季到目前":"")+"退會 "+r[5]+" 家</span>":"")+(r[3]!=null?"　<span style='color:"+OR+"'>房價年增 "+sg(r[3])+"</span>":pr[i]!=null&&+r[0].slice(0,4)<2021?"　<span style='color:"+OR+"'>房價全年 "+sg(pr[i])+"</span>":"")+(r[12]?" <b style='color:"+MK[r[12]][0]+"'>■ "+{{r:"在跌",o:"觀察",g:"止穩"}}[r[12]]+"</b>":"")+(r[11]!=null?"　<span style='color:#b8722a'>實價登錄 "+sg(r[11])+"</span>"+(r[16]?" <b style='color:#b8560a'>★ 落底</b>":"")+(r[15]?" <b style='color:"+MK[r[15]][0]+"'>□ "+{{r:"在跌",o:"觀察",g:"落底確認"}}[r[15]]+"</b>":""):"")+(r[13]!=null?"　<span style='color:#3a6ea5'>成交量年增 "+sg(r[13])+"</span>"+vmT(r[14]):"")+(r[6]?" <b style='color:#ef7d00'>○ 季增轉正</b>":"")+(r[10]?" <b style='color:#1e8449'>● 回穩</b>":"")+(r[7]?" <b style='color:#e60000'>● 年增轉正(確認)</b>":"")}};
+ const cb=i=>{{const r=b[i];return "<b>"+r[0]+"</b> <span style='color:"+PU+"'>"+r[4].toLocaleString()+" 家"+(r[1]==null?"":",年增 "+sg(r[1]))+"</span>"+(r[2]!=null?"　<span style='color:"+(r[2]<0?"#2e9e5b":"#d9534f")+"'>季增 "+sg(r[2])+"</span>":"")+(r[5]!=null?"　<span style='color:#5f6b7e'>"+(r[9]?"本季到目前":"")+"退會 "+r[5]+" 家</span>":"")+(r[3]!=null?"　<span style='color:"+OR+"'>房價年增 "+sg(r[3])+"</span>":pr[i]!=null&&+r[0].slice(0,4)<2021?"　<span style='color:"+OR+"'>房價全年 "+sg(pr[i])+"</span>":"")+(r[12]?" <b style='color:"+MK[r[12]][0]+"'>■ "+{{r:"在跌",o:"觀察",g:"止穩"}}[r[12]]+"</b>":"")+(r[11]!=null?"　<span style='color:#067a94'>實價登錄 "+sg(r[11])+"</span>"+(r[16]?" <b style='color:#b8560a'>★ 落底</b>":"")+(r[15]?" <b style='color:"+MK[r[15]][0]+"'>□ "+{{r:"在跌",o:"觀察",g:"落底確認"}}[r[15]]+"</b>":""):"")+(r[13]!=null?"　<span style='color:#3a6ea5'>成交量年增 "+sg(r[13])+"</span>"+vmT(r[14]):"")+(r[6]?" <b style='color:#ef7d00'>○ 季增轉正</b>":"")+(r[10]?" <b style='color:#1e8449'>● 回穩</b>":"")+(r[7]?" <b style='color:#e60000'>● 年增轉正(確認)</b>":"")}};
  rd.innerHTML=cb(n-1);hover(svg,W,L,R,n,cb,rd)}});
 run(function(){{const S=D.st;if(!S||!S.c)return;const svg0=document.getElementById("msv");let cur=svg0;const PU="#5a32a3",OR="#e67e22",GR="#1e8449";
  function list(c){{const o=document.getElementById("dl"),a=(S.t||{{}})[c]||[];if(!a.length){{o.innerHTML="<div class=nt>"+esc(c)+"各鄉鎮市區每季成交太少,不判斷。</div>";return}}
