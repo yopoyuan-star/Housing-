@@ -1,4 +1,4 @@
-2026-12-28 13:09
+2026-12-28 15:01
   [house] 統計查詢網:要查 [2025, 2026]
   [house] 2025 年:12 個月
   [house] 2026 年:11 個月
@@ -19,12 +19,8 @@
   [house] 預售備查 連江縣:沒有資料 b''
   [house] 預售備查:臺北市629 臺中市1580 基隆市34 臺南市995 高雄市653 新北市832 宜蘭縣599 桃園市1231 嘉義市141 新竹縣489 苗栗縣533 南投縣182 彰化縣658 新竹市261 雲林縣403 嘉義縣233 屏東縣250 花蓮縣193 臺東縣122 金門縣43 澎湖縣15;沒寫戶數 0 案
   [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
-  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
-  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
   [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
   [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
-  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
-  [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
   [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
   [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
   [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
@@ -33,11 +29,15 @@
   [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
   [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
   [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
   [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
   [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
-  [house] 周邊設施 overpass-api.de 失敗:HTTP Error 406: Not Acceptable
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
   [house] 周邊設施 overpass.private.coffee 失敗:HTTP Error 504: Gateway Timeout
-  [house] 建案定位:改用路口 105 案
+  [house] 周邊設施 overpass.kumi.systems 失敗:HTTP Error 504: Gateway Timeout
+  [house] 周邊設施 overpass-api.de 失敗:<urlopen error [Errno 101] Network is unreachable>
+  [house] 建案定位:改用路口 57 案
   [house] 房仲月報 173 列,末 3 列:[['更新日期︰', '11/30/2020'], ['#表', 'Sheet2'], ['#表', 'Sheet3']]
   [house] 全聯會:144 個月(2014-12 ~ 2026-11)
   [house] 全聯會:這次讀到 1 個月,共 144 個月
