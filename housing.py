@@ -452,7 +452,7 @@ def _opq(q, tries=2, to=240):
     from urllib.parse import urlencode
     for srv in POI_SRV * tries:
         try:
-            rq = urllib.request.Request(srv, data=urlencode({"data": f"[out:json][timeout:180];{q}"}).encode(), headers=UA)
+            rq = urllib.request.Request(srv, data=urlencode({"data": f"[out:json][timeout:180];{q}"}).encode(), headers={**UA, "Accept": "application/json, */*"})
             return json.loads(urllib.request.urlopen(rq, timeout=to).read())["elements"]
         except Exception as e:
             say(f"  [house] 周邊設施 {srv.split('/')[2]} 失敗:{e}")
@@ -633,7 +633,7 @@ def fetch_poi():
         got = None
         for srv in POI_SRV * 2:
             try:
-                rq = urllib.request.Request(srv, data=urlencode({"data": f"[out:json][timeout:180];{q}{POI_BOX};out tags {'geom' if cat == 'park' else 'center'};"}).encode(), headers=UA)
+                rq = urllib.request.Request(srv, data=urlencode({"data": f"[out:json][timeout:180];{q}{POI_BOX};out tags {'geom' if cat == 'park' else 'center'};"}).encode(), headers={**UA, "Accept": "application/json, */*"})
                 got = json.loads(urllib.request.urlopen(rq, timeout=240).read())["elements"]
                 if got:
                     break
