@@ -586,6 +586,17 @@ def _civ_ok(k, n):
     return n
 
 
+# 剛啟用、地圖還沒收錄的場館。地圖補上同名的之後,這裡的會自動不用
+NEW_POI = [("lib", "羅布森圖書館", "羅布森", 24.12954, 120.64134, "2026/12/23 啟用・位置用門口路口估的")]      # 南屯區永春東一路 588 號(永春東一路、文心南七路口);中央社、TVBS 2026/12/23~24
+
+
+def _new_poi(P):
+    for k, n, w, a, b, t in NEW_POI:
+        if k in P and not any(w in x[2] for x in P[k]):
+            P[k].append([round(a * 1e5), round(b * 1e5), n, t])
+    return P
+
+
 def _civ_clean(P):
     for k in CIV:
         if k in P:
@@ -755,6 +766,70 @@ def _in_tw(a, b):
     return 21.8 < a < 26.5 and 118 < b < 122.2
 
 
+def _roads(t):
+    """坐落街道裡寫到的路名 → [[可能寫法]];「文心南七路和豐偉路」→ [[文心南七路], [和豐偉路, 豐偉路]]"""
+    t = re.sub(r"^.*?[縣市].{1,3}[鄉鎮市區]", "", (t or "").strip())
+    t = re.sub(r"(?<=[路街道段])口", " ", t)
+    o = []
+    for x in re.split(r"[^\u4e00-\u9fff0-9A-Za-z]+|vs|VS|交叉|交會|旁|對面|附近", t):
+        for m in re.finditer(r"[\u4e00-\u9fff]{1,9}?(?:路|街|大道)(?:[一二三四五六七八九十]段)?", x):
+            v = [m[0]]
+            for _ in range(2):
+                if re.match(r"[和與及近臨跟、]|.{1,3}里", v[-1]) and len(w := re.sub(r"^([和與及近臨跟]|.{1,3}里)", "", v[-1])) >= 2:
+                    v.append(w)
+            if v[-1] not in [z[-1] for z in o]:
+                o.append(v)
+    return o
+
+
+def _cross(E, A, B, near):
+    """OSM 道路(含節點座標)裡 A 路和 B 路的共同節點 → 離 near 最近那一組的中心;沒有或散太開就回傳 None"""
+    ok = lambda n, V: any(n == v or n.startswith(v) and re.fullmatch(r"[一二三四五六七八九十]段", n[len(v):]) for v in V)
+    p, na, nb = {}, set(), set()
+    for e in E:
+        n = (e.get("tags") or {}).get("name", "").replace("台", "臺")
+        a, b = ok(n, [v.replace("台", "臺") for v in A]), ok(n, [v.replace("台", "臺") for v in B])
+        if a or b:
+            for k, g in zip(e.get("nodes") or [], e.get("geometry") or []):
+                if g:
+                    p[k] = (g["lat"], g["lon"])
+                    a and na.add(k)
+                    b and nb.add(k)
+    z = [p[k] for k in na & nb]
+    if not z:
+        return None
+    d = lambda x, y: (((x[0] - y[0]) * 111) ** 2 + ((x[1] - y[1]) * 101) ** 2) ** .5       # 公里
+    c = min(z, key=lambda x: d(x, near))
+    g = [x for x in z if d(x, c) < .15]
+    return (sum(x[0] for x in g) / len(g), sum(x[1] for x in g) / len(g)) if d(c, near) < 6 else None
+
+
+def _fix_cross(geo, case, limit=600):
+    """只查到路名(整條路的中間點)的案子,備查有寫兩條路的 → 改用路口。精度 3;查過的加記號,不重查"""
+    t0, n = time.time(), 0
+    for c, v in case.items():
+        L = [(i, w[0], w[1]) for r in v if len(r) >= 8 and (g := geo.get(i := _uid(c, r))) and g[2] == 2 and len(g) < 6 and len(w := _roads(r[6])) >= 2]
+        if not L:
+            continue
+        y = sorted(geo[i][0] for r in v if len(r) >= 8 and (i := _uid(c, r)) in geo and geo[i][2])
+        x = sorted(geo[i][1] for r in v if len(r) >= 8 and (i := _uid(c, r)) in geo and geo[i][2])
+        bb = f"({y[len(y) // 50] - .03:.3f},{x[len(x) // 50] - .03:.3f},{y[-1 - len(y) // 50] + .03:.3f},{x[-1 - len(x) // 50] + .03:.3f})"
+        for k in range(0, len(L), 25):
+            if time.time() - t0 > limit:
+                break
+            g = L[k:k + 25]
+            nm = sorted({re.sub(r"[一二三四五六七八九十]段$", "", w).replace("台灣", ".灣").replace("臺灣", ".灣") for _, a, b in g for w in a + b})
+            E = _opq(f'way["highway"]["name"~"^({"|".join(nm)})"]{bb};out body geom;', 1, 150)
+            time.sleep(3)
+            if E is None:
+                continue
+            for i, a, b in g:
+                q = _cross(E, a, b, geo[i][:2])
+                geo[i] = ([round(q[0], 5), round(q[1], 5), 3] if q else geo[i][:3]) + [geo[i][3], 1, 1]
+                n += bool(q)
+    say(f"  [house] 建案定位:改用路口 {n} 案")
+
+
 def fetch_geo(limit=2700):
     """備查建案(先查有成交的,再查近一年新推的,最後補舊案)→ 座標 data/house_geo.json {備查編號: [緯度, 經度, 精度 1 地號 / 2 路名 / 0 查不到, 查詢日]}"""
     from urllib.parse import quote
@@ -779,11 +854,13 @@ def fetch_geo(limit=2700):
     M = [(i, [c, r, 0]) for c, v in case.items() for r in v if len(r) >= 8 and (i := _uid(c, r)) not in todo and not fresh(geo.get(i))]
     M.sort(key=lambda x: (x[1][1][4] <= yr, _builder(x[1][1][2]) not in GROUP_OF, x[1][0] not in SIX, [-ord(z) for z in x[1][1][4]]))
     L += list(dict(M).items())
+    save = lambda: json.dump(geo, open(os.path.join(D, "house_geo.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     if not L:
+        _fix_cross(geo, case)
+        save()
         return
     say(f"  [house] 建案定位:要查 {len(L)} 案")
     t0, d8, n1, n2, shown = time.time(), f"{today:%Y-%m-%d}", 0, 0, False
-    save = lambda: json.dump(geo, open(os.path.join(D, "house_geo.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     # 1. 地號
     B = [(i, c, r, l) for i, (c, r, _) in L if len(geo.get(i) or []) < 5 and (l := _lot(r[7]))]
     bad = 0
@@ -845,6 +922,11 @@ def fetch_geo(limit=2700):
             n2 += 1
         else:
             geo[i] = [0, 0, 0, d8, 1]
+    save()
+    try:
+        _fix_cross(geo, case)
+    except Exception as e:
+        say(f"  [house] 路口定位失敗,沿用路名:{e!r}")
     save()
     say(f"  [house] 建案定位:地號 {n1} 案、路名 {n2} 案,累計有座標 {sum(1 for g in geo.values() if g[2])} 案")
 
@@ -2049,7 +2131,7 @@ def _presale():
             R.append([d, hh.get(d), cn.get(d), n4.get(d, 0), ps[lq - t0], ss, [x if q <= lq else None for q, x in zip(tq, ser(c, d, 2, tq))], ps])
         TOP[c] = {"r": R, "h": int(bool(hh)), "s": sum(key.values())}
     poi = ld("house_poi.json", {"d": "", "p": {}})
-    _civ_clean(poi["p"])
+    _new_poi(_civ_clean(poi["p"]))
     nr = _near(ld("house_geo.json", {}), poi["p"], used)
     for u, x in nr.items():
         x["l"] = used[u][6]
