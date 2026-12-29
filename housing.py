@@ -2707,9 +2707,42 @@ def _no_merge():
         open(os.path.join(d, ".gitattributes"), "w").write("* -merge\n")
 
 
+NTOP = ("<!--ntc--><div style='max-width:960px;box-sizing:border-box;margin:0 auto 12px;background:#fff8e1;border:2px solid #e0a800;border-radius:12px;padding:9px 14px;font-size:14px;line-height:1.6;color:#4a3b00'>"
+        "⚠️ <b>個人研究紀錄,不是投資或購屋建議。</b>頁面中的燈號、買賣條件和回測都是歷史統計,不代表未來,也不是叫任何人買賣。<a href='#ntc'>看完整聲明</a></div><!--/ntc-->")
+NBOT = ("<!--ntc--><div id=ntc style='max-width:960px;box-sizing:border-box;margin:16px auto;background:#f7f7f5;border:1px solid #d8d8d2;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.7;color:#444'>"
+        "<b style='font-size:14.5px'>📋 網站使用及資料聲明</b><ol style='margin:6px 0 8px;padding-left:20px'>"
+        "<li>本網站為站長個人的房市與營建股研究紀錄,內容僅供研究參考,不構成任何購屋、投資、交易或不動產仲介建議,也不推薦買賣任何股票。本網站不提供證券投資顧問服務,不收費、不代客操作。</li>"
+        "<li><b>燈號與買賣條件:</b>「亮燈」「買進」「賣出」「分批」「停損」等文字,是把固定條件套用到歷史資料的研究結果,由程式自動產生,不考慮任何人的資金、年齡和風險承受度,不是對特定人或不特定人的買賣建議。</li>"
+        "<li><b>回測:</b>勝率、賺賠比、平均報酬只反映過去特定期間和計算條件,部分筆數很少,且只含目前仍在交易的股票,結果可能偏樂觀。實際買賣還有滑價、流動性和稅費差異,過去績效不保證未來報酬,投資可能損失本金。</li>"
+        "<li><b>股價與估值:</b>股價、K 線、本益比、殖利率為收盤後整理,不是即時報價,可能延遲、缺漏或因除權息調整而不同,請以證券交易所、櫃買中心和公開資訊觀測站為準。</li>"
+        "<li><b>完工與獲利估算:</b>完工時程、總銷、淨利及 EPS 換算為估算值,不是公司公布的財務預測。工程延後、銷售率、分回比例和交屋時間都會讓結果不同。「誰準、誰常延」是依公開說法前後比對,不是對公司信用或品質的評價。</li>"
+        "<li>資料來自政府公開資訊、公司公告、媒體報導及其他公開統計來源,並經自行整理和計算。更新時間、統計口徑和完整性可能不同,以原始資料單位公告為準。建商集團歸類是市場整理,不是官方名單。</li>"
+        "<li>自行製作之圖表、分析文字及版面編排依法受著作權保護,未經同意請勿大量重製、散布或作為商業用途。政府開放資料、OpenStreetMap 及其他第三方資料不在此限,依其原授權條款利用。</li>"
+        "<li>第三方資料、商標及著作之權利仍歸原權利人所有。引用及展示不代表與資料提供者、建商或相關企業有合作或背書關係。站長可能持有頁面中提到的股票。</li>"
+        "<li>使用者應自行判斷並承擔風險。內容有誤或涉及權利爭議,請到 <a href='https://github.com/yopoyuan-star/Housing-/issues' target=_blank rel=noopener>這裡留言通知</a>,將儘速查核並處理。</li></ol>"
+        "<b>📚 資料來源與授權</b><br>"
+        "・政府資料:內政部(實價登錄、住宅價格指數、預售屋備查、統計月報)、各縣市政府(使用執照)、中央銀行。屬政府開放資料者,依<a href='https://data.gov.tw/license' target=_blank rel=noopener>政府資料開放授權條款</a>利用。<br>"
+        "・周邊設施和車站位置:<a href='https://www.openstreetmap.org/copyright' target=_blank rel=noopener>© OpenStreetMap 貢獻者</a>,依 ODbL 授權;整理後的周邊設施資料檔(near 開頭)同樣以 ODbL 提供。<br>"
+        "・股價、除權息:臺灣證券交易所、櫃買中心。公司財務、完工時程:公開資訊觀測站、各公司法說會和媒體報導。<br>"
+        "・其他數據:信義房價指數、國泰房地產指數、591 新建案、房仲全聯會。新聞只列標題、來源和連結,內容權利屬原媒體。</div><!--/ntc-->")
+
+
+def _notice():
+    """兩個網頁最上面放一行提醒、最下面放完整聲明(重跑會先拿掉舊的再放)。公開版 tw-house 有自己的聲明,會把 ntc 標記中間的拿掉"""
+    for f in ("docs/house.html", "docs/pipeline.html"):
+        try:
+            h = re.sub(r"<!--ntc-->.*?<!--/ntc-->", "", open(f, encoding="utf-8").read(), flags=re.S)
+            k = h.rindex("<script")
+            h = (h[:k] + NBOT + h[k:]).replace("<body>", "<body>" + NTOP, 1)
+            open(f, "w", encoding="utf-8").write(h)
+        except Exception as e:
+            say(f"  [house] {f} 聲明沒放上: {e!r}")
+
+
 if __name__ == "__main__":
     _sync()
     _no_merge()
     if "--render" not in sys.argv:
         fetch()
     render()
+    _notice()
