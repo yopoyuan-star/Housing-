@@ -2742,7 +2742,10 @@ def _notice():
 if __name__ == "__main__":
     _sync()
     _no_merge()
-    if "--render" not in sys.argv:
+    if "--px" in sys.argv:                                       # 只更新營建股股價(6/6 網站的日線)和 6/6 狀態,重畫網頁;每天 3 次,不重抓內政部資料
+        import pipe
+        pipe.fetch_stk(sys.modules[__name__])
+    elif "--render" not in sys.argv:
         fetch()
     render()
     _notice()

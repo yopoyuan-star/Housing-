@@ -1,0 +1,24 @@
+name: 準時觸發器
+# GitHub 排程常晚好幾個小時 → 每 2 小時叫醒一次,快到點就等,到點啟動「股價更新」
+# 台北 15:30 收盤價、17:40 備援、隔天 05:35(都排在 6/6 網站更新之後)
+on:
+  schedule:
+    - cron: "37 1-23/2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: timer
+  cancel-in-progress: false
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: .github }
+      - run: python3 -u .github/timer.py px.yml "15:30@1-5" "17:40@1-5" "05:35@2-6"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
