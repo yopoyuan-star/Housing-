@@ -2187,6 +2187,29 @@ def _dist_summary():
     return f"{y + 1911} Q{q}", out, cty_rows
 
 
+# 頁首快速選單:點按鈕跳到下方那一區;往下滑會固定在最上面,並標出現在看到哪一區。[顏色組, 目標(id;~開頭=找第一張含這個字的燈號卡;.開頭=class), 圖示, 名稱]
+NAV = [("r", "~營建股", "🔴", "營建股"), ("r", "~房貸利率", "🚦", "房市燈號"), ("r", ".pipe", "🏗", "完工建案"), ("b", "rtc", "📈", "房價房貸"), ("b", "vsc", "📊", "成交量"), ("b", "stc", "📍", "縣市回穩"), ("b", "cnc", "🗺", "各縣市"),
+       ("p", "psc", "🏘", "預售走勢"), ("p", "cxc", "📝", "預售解約"), ("p", "tpc", "🏆", "推案前三區"), ("p", "bdc", "🥧", "建商佔比"), ("p", "t10", "🏢", "十大建商"), ("p", "npc", "💰", "新案價格"), ("p", "npq", "📦", "推案量"), ("g", "bkc", "🧑‍💼", "房仲家數")]
+NAV_HTML = ("""<style>#nv{position:sticky;top:0;z-index:40;box-sizing:border-box;max-width:960px;margin:0 auto 12px;background:#fff;border:1.5px solid #c9b8ec;border-radius:14px;padding:7px 8px;display:flex;gap:6px;align-items:flex-start}
+#nv.st{border-radius:0 0 14px 14px;box-shadow:0 5px 16px rgba(60,40,110,.2)}#nvl{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}#nv button{font:inherit;font-size:13.5px;font-weight:700;line-height:1.3;white-space:nowrap;padding:5px 10px;border-radius:999px;border:1.5px solid;cursor:pointer;background:#fff;flex:none}
+#nv .r{color:#b3201a;border-color:#efb1ad;background:#fff6f5}#nv .b{color:#15569c;border-color:#aecbea;background:#f4f9ff}#nv .p{color:#5a32a3;border-color:#cdbdeb;background:#faf7ff}#nv .g{color:#1d6b3f;border-color:#a9d8ba;background:#f3fbf6}#nv .n{color:#555;border-color:#ccc}
+#nv .r.on{background:#c62828;border-color:#c62828;color:#fff}#nv .b.on{background:#1a5fb4;border-color:#1a5fb4;color:#fff}#nv .p.on{background:#5a32a3;border-color:#5a32a3;color:#fff}#nv .g.on{background:#1f7a4d;border-color:#1f7a4d;color:#fff}#nvm{display:none}
+.nvf{outline:3px solid #ffb300;outline-offset:3px;border-radius:14px}@media(max-width:900px){#nv{padding:6px;align-items:center}#nvl{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}#nvl::-webkit-scrollbar{display:none}#nv button{padding:7px 11px}#nvm{display:block}#nv.op{flex-wrap:wrap;background:#fff}#nv.op #nvl{order:3;flex:1 0 100%;flex-wrap:wrap;overflow:visible;margin-top:2px}#nv.op #nvt{margin-left:auto}}</style>
+<nav id=nv aria-label=快速選單><button type=button id=nvm class=n aria-expanded=false>☰ 全部</button><div id=nvl>"""
+            + "".join(f"<button type=button class={g} data-t='{t}'>{i} {n}</button>" for g, t, i, n in NAV) + """</div><button type=button id=nvt class=n title=回到最上面 aria-label=回到最上面>⬆</button></nav>
+<script>document.addEventListener("DOMContentLoaded",function(){var N=document.getElementById("nv"),Lb=document.getElementById("nvl"),M=document.getElementById("nvm"),cur=null,hold=0;
+function find(t){if(t[0]=="~")return [].filter.call(document.querySelectorAll("body>.al,body>.alo"),function(e){return e.textContent.slice(0,40).indexOf(t.slice(1))>=0})[0];return t[0]=="."?document.querySelector(t):document.getElementById(t)}
+var L=[].map.call(Lb.children,function(b){return [b,find(b.dataset.t)]}).filter(function(x){if(!x[1])x[0].style.display="none";return x[1]});
+function op(v){N.classList.toggle("op",v);M.textContent=v?"✕ 收起":"☰ 全部";M.setAttribute("aria-expanded",v)}
+function mark(x){if(cur==x)return;cur=x;L.forEach(function(z){z[0].classList.toggle("on",z==x)});if(x&&Lb.scrollWidth>Lb.clientWidth)Lb.scrollTo({left:x[0].offsetLeft-Lb.offsetLeft-(Lb.clientWidth-x[0].offsetWidth)/2,behavior:"smooth"})}
+function to(e){return Math.max(0,e.getBoundingClientRect().top+scrollY-N.offsetHeight-10)}
+L.forEach(function(x){x[0].onclick=function(){op(false);var e=x[1];if(e.tagName=="DETAILS")e.open=true;mark(x);hold=Date.now()+1200;scrollTo({top:to(e),behavior:"smooth"});setTimeout(function(){if(Math.abs(to(e)-scrollY)>6)scrollTo({top:to(e)})},900);e.classList.add("nvf");setTimeout(function(){e.classList.remove("nvf")},1900)}});
+M.onclick=function(){op(!N.classList.contains("op"))};document.getElementById("nvt").onclick=function(){op(false);scrollTo({top:0,behavior:"smooth"})};
+addEventListener("keydown",function(e){if(e.key=="Escape")op(false)});
+var q=0;function sc(){q=0;N.classList.toggle("st",N.getBoundingClientRect().top<=0&&scrollY>0);if(Date.now()<hold)return;var y=N.offsetHeight+40,c=null;if(N.classList.contains("st"))L.forEach(function(x){if(x[1].getBoundingClientRect().top<=y)c=x});mark(c)}
+addEventListener("scroll",function(){if(!q)q=requestAnimationFrame(sc)},{passive:true});addEventListener("resize",sc);sc()});</script>""")
+
+
 def _cxl_html():
     """預售屋解約(公布統計版)→ 卡片 HTML;沒有資料檔就不顯示"""
     p = os.path.join(D, "house_cancel.json")
@@ -2200,24 +2223,27 @@ def _cxl_html():
     C, S, Y = J["case"], J["same"], J["years"]
     ks = [k for k in C if k != "全國"]
     top = max(ks, key=lambda k: C[k][-1])
-    ct = "".join(f"<tr><td>{k}</td>" + "".join(n(x) for x in C[k]) + a(J['amt10'].get(k) if k != '全國' else S['amt'][-1])
+    ct = "".join(f"<tr><td>{k}</td>" + "".join(n(x) for x in C[k])
                  + (lambda z: n(z[0]) + td(z[1], f"<span class=up>+{z[1] or 0:.0f}%</span>"))(J["ytd"].get(k) or [None, None]) + "</tr>"
                  for k in ["全國"] + sorted(ks, key=lambda k: -C[k][-1]))
-    dt = "".join(f"<tr><td>{e(c)}{e(d)}</td>{n(y)}</tr>" for c, d, y, t, m in J["dist"] if y is not None)
-    d2 = "".join(f"<tr><td>{e(c)}{e(d)}</td>{n(t)}{a(m)}</tr>" for c, d, y, t, m in sorted(J["dist"], key=lambda z: -(z[3] or 0)) if t is not None)
+    dt = "".join(f"<tr><td>{e(c)}{e(d)}</td>{n(y)}</tr>" for c, d, y in J["dist"])
+    d2 = "".join(f"<tr><td>{e(c)}{e(d)}</td>{n(t)}{a(m)}</tr>" for c, d, t, m in J["dist2"])
+    AM = {"全國": S["amt"], **J["amt"]}
+    at = "".join(f"<tr><td>{k}</td>{a(v[0])}{a(v[1])}{a(v[2])}" + td(round((v[2] / v[0] - 1) * 100, 1), f"<span class=up>+{(v[2] / v[0] - 1) * 100:.0f}%</span>") + "</tr>" for k, v in [("全國", AM["全國"])] + sorted(J["amt"].items(), key=lambda z: -z[1][2]))
     zt = "".join(f"<tr><td>{e(z)}<br><small>{e(d)}</small></td>{n(t)}{a(m)}</tr>" for z, d, t, m in J["zone"])
     bt = "".join(f"<tr><td><b>{e(b)}</b><br><small>{e(t)}</small></td>{n(c)}{a(None)}</tr>" for b, c, t in J["builder"])
     pt = "".join(f"<tr><td><b>{e(k)}</b><br><small>{e(b)}{'・' + e(w) if w else ''}</small></td>{n(c)}</tr>" for k, w, b, c in J["proj"])
     rt = "".join(f"<tr><td>{y}</td>{n(c)}{td(r, str(r) + '%')}</tr>" for y, c, r in J["rate"])
     sr = "".join(f"<li>{e(k)}:<a href='{u}' target=_blank rel=noopener>{e(t)}</a></li>" for k, t, u in J["src"])
-    dj = json.dumps({"y": Y, "c": C, "s": S}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    dj = json.dumps({"y": Y, "c": C, "s": S, "a": AM, "n": {"全國": S["case"], **J["scase"]}}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return """<style>.cxg{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;font-size:13.5px}#cxc .cxw td:first-child{white-space:normal!important}@media(max-width:620px){.cxg{grid-template-columns:1fr}}</style><div class=cd id=cxc><h3>📝 預售屋解約:全國、縣市、鄉鎮市區、建商</h3>
 <div class=k><div><small>2026 年 1~10 月</small><b>@N@ 件</b><small>2025 全年 @P@ 件</small></div><div><small>解約金額(1~10 月)</small><b>@A@ 億</b><small>去年同期 @B@ 億</small></div><div><small>最多的縣市</small><b>@T@</b><small>@TN@ 件</small></div></div>
 <div class=md id=cxm style="margin-top:8px"><span data-m=c class=on>件數</span><span data-m=a>金額(億元)</span></div><div class=chips id=cxh></div><div class=rd id=cxr></div><svg id=cxs viewBox="0 0 760 300"></svg>
-<div class=hint style="margin-top:4px">👉 點縣市可以開關線條;點圖看每年數字;表頭可以排序</div>
-<h3 style="margin-top:10px">🗺 縣市</h3><div class=w><table class=st><tr><th>縣市</th>@YH@<th>金額<br><small>2026 1~10月</small></th><th>2026 到<br>11/12</th><th>比去年<br>同期</th></tr>@CT@</table></div>
-<h3 style="margin-top:12px">📍 解約較多的鄉鎮市區</h3><div class=cxg><div><b>今年(2026 到 11/12)</b><div class=w><table class=st><tr><th>鄉鎮市區</th><th>件數</th></tr>@DT@</table></div></div><div><b>三年累計(2023/7~2026/7)</b><div class=w><table class=st><tr><th>鄉鎮市區</th><th>件數</th><th>金額</th></tr>@D2@</table></div></div></div><div class=hint style="margin-top:4px">兩張表的整理單位和截止日不同,不能互相比。累計只算到 7 月,所以有的區會比今年的件數少。</div>
-<details class=rb style="margin-top:10px"><summary><b>🏗 解約最多的 10 個重劃區</b></summary><div class=w><table class=st><tr><th>重劃區</th><th>件數</th><th>金額</th></tr>@ZT@</table></div><div class=hint style="margin-top:4px">2023 年 7 月到 2026 年 10 月累計</div></details>
+<div class=hint style="margin-top:4px">👉 點縣市可以開關線條;點圖看每年數字;表頭可以排序。金額的 2025 年只有全國有公布</div>
+<h3 style="margin-top:10px">🗺 縣市:件數</h3><div class=w><table class=st><tr><th>縣市</th>@YH@<th>2026 到<br>11/12</th><th>比去年<br>同期</th></tr>@CT@</table></div>
+<h3 style="margin-top:12px">💰 縣市:解約金額(每年 1~10 月)</h3><div class=w><table class=st><tr><th>縣市</th><th>2024</th><th>2025</th><th>2026</th><th>2026 比 2024</th></tr>@AT@</table></div>
+<h3 style="margin-top:12px">📍 解約較多的鄉鎮市區</h3><div class=cxg><div><b>今年(2026 到 11/12)</b><div class=w><table class=st><tr><th>鄉鎮市區</th><th>件數</th></tr>@DT@</table></div></div><div><b>累計(2023 年 7 月起,2026/12 公布)</b><div class=w><table class=st><tr><th>鄉鎮市區</th><th>件數</th><th>金額</th></tr>@D2@</table></div></div></div><div class=hint style="margin-top:4px">兩張表的整理單位和截止日不同,只看排名和大小,不要相減。</div>
+<details class=rb style="margin-top:10px"><summary><b>🏗 解約最多的 10 個重劃區</b></summary><div class=w><table class=st><tr><th>重劃區</th><th>件數</th><th>金額</th></tr>@ZT@</table></div><div class=hint style="margin-top:4px">2023 年 7 月起累計,2026/12 公布</div></details>
 <h3 style="margin-top:12px">🏢 建商和建案</h3><div class="w cxw"><table class=st><tr><th>建商/集團</th><th>件數</th><th>解約金額</th></tr>@BT@</table></div>
 <div class="w cxw" style="margin-top:8px"><table class=st><tr><th>解約最多的建案(2026)</th><th>件數</th></tr>@PT@</table></div>
 <div class=nt style="margin-top:6px"><b>建商部分目前只有興富發集團有公布件數</b>,其他建商沒有可靠的公開統計,所以沒有排名。案子多的建商,解約件數本來就會比較多,不能只看件數。</div>
@@ -2227,21 +2253,21 @@ def _cxl_html():
 <script>(function(){var J=@DJ@,COL={"全國":"#222","臺北市":"#c0392b","新北市":"#e67e22","桃園市":"#16a085","新竹縣市":"#d6569b","臺中市":"#2e86c1","臺南市":"#8e44ad","高雄市":"#b7950b"},on={},M="c",sv=document.getElementById("cxs"),R=document.getElementById("cxr"),H=document.getElementById("cxh"),NS="http://www.w3.org/2000/svg",pin=-1;
 Object.keys(J.c).forEach(function(k){on[k]=k!="全國";var b=document.createElement("span");b.textContent=k;b.style.borderColor=b.style.color=COL[k];b.className=on[k]?"":"off";b.onclick=function(){on[k]=!on[k];b.className=on[k]?"":"off";dr()};H.appendChild(b)});
 function el(t,a,x){var e=document.createElementNS(NS,t);for(var k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;sv.appendChild(e);return e}
-function dr(){var nar=(sv.parentNode.clientWidth||760)<600,W=nar?400:760,Hh=nar?270:300,L=44,Rr=nar?60:74,T=16,B=26;sv.innerHTML="";sv.setAttribute("viewBox","0 0 "+W+" "+Hh);H.style.display=M=="c"?"":"none";
-var xs=M=="c"?J.y:J.s.label,S=M=="c"?Object.keys(J.c).filter(function(k){return on[k]}).map(function(k){return [k,J.c[k]]}):[["全國",J.s.amt]],n=xs.length,mx=Math.max.apply(null,S.reduce(function(a,s){return a.concat(s[1])},[1])),st=[50,100,200,250,500,1000,2000].filter(function(s){return mx/s<=5})[0]||1000,hi=Math.ceil(mx/st)*st;
+function dr(){var nar=(sv.parentNode.clientWidth||760)<600,W=nar?400:760,Hh=nar?270:300,L=44,Rr=nar?60:74,T=16,B=26;sv.innerHTML="";sv.setAttribute("viewBox","0 0 "+W+" "+Hh);
+var xs=M=="c"?J.y:J.s.label,Z=M=="c"?J.c:J.a,S=Object.keys(J.c).filter(function(k){return on[k]&&Z[k]}).map(function(k){return [k,Z[k]]}),n=xs.length,mx=Math.max.apply(null,S.reduce(function(a,s){return a.concat(s[1])},[1])),st=[50,100,200,250,500,1000,2000].filter(function(s){return mx/s<=5})[0]||1000,hi=Math.ceil(mx/st)*st;
 var X=function(i){return L+14+i*(W-L-Rr-14)/(n-1)},Y=function(v){return Hh-B-v/hi*(Hh-T-B)};
 for(var v=0;v<=hi;v+=st){el("line",{x1:L,x2:W-Rr,y1:Y(v),y2:Y(v),stroke:"#eee"});el("text",{x:L-5,y:Y(v)+3.5,"font-size":10.5,fill:"#888","text-anchor":"end"},v.toLocaleString())}
 xs.forEach(function(t,i){el("text",{x:X(i),y:Hh-8,"font-size":nar?10:11,fill:"#666","text-anchor":"middle"},t)});
 var g=el("line",{x1:0,x2:0,y1:T,y2:Hh-B,stroke:"#999","stroke-dasharray":"3 3",visibility:"hidden"}),lb=[];
-S.forEach(function(s){var c=COL[s[0]],P=s[1].map(function(v,i){return [X(i),Y(v)]}),k=M=="c"?n-1:n;el("polyline",{points:P.slice(0,k).join(" "),fill:"none",stroke:c,"stroke-width":2.4});if(k<n)el("line",{x1:P[n-2][0],y1:P[n-2][1],x2:P[n-1][0],y2:P[n-1][1],stroke:c,"stroke-width":2.4,"stroke-dasharray":"5 4"});
-P.forEach(function(p,i){el("circle",{cx:p[0],cy:p[1],r:4,fill:i==n-1&&M=="c"?"#fff":c,stroke:c,"stroke-width":2})});lb.push([P[n-1][1],s[0],c])});
+S.forEach(function(s){var c=COL[s[0]],P=s[1].map(function(v,i){return v==null?null:[X(i),Y(v)]}),pv=-1;P.forEach(function(p,i){if(!p)return;if(pv>=0){var a={x1:P[pv][0],y1:P[pv][1],x2:p[0],y2:p[1],stroke:c,"stroke-width":2.4};if(i-pv>1||M=="c"&&i==n-1)a["stroke-dasharray"]="5 4";el("line",a)}pv=i});
+P.forEach(function(p,i){if(p)el("circle",{cx:p[0],cy:p[1],r:4,fill:i==n-1&&M=="c"?"#fff":c,stroke:c,"stroke-width":2})});lb.push([P[n-1][1],s[0],c])});
 lb.sort(function(a,b){return a[0]-b[0]});for(var i=1;i<lb.length;i++)lb[i][0]=Math.max(lb[i][0],lb[i-1][0]+13);var ov=lb.length?lb[lb.length-1][0]-(Hh-B):0;if(ov>0)lb.forEach(function(z){z[0]-=ov});for(i=lb.length-2;i>=0;i--)lb[i][0]=Math.min(lb[i][0],lb[i+1][0]-13);
 lb.forEach(function(z){el("text",{x:W-Rr+9,y:z[0]+4,"font-size":nar?11.5:12.5,"font-weight":700,fill:z[2]},z[1])});
-function sh(i){g.setAttribute("x1",X(i));g.setAttribute("x2",X(i));g.setAttribute("visibility","visible");R.innerHTML="<b>"+xs[i]+"</b>　"+(S.length?S.slice().sort(function(a,b){return b[1][i]-a[1][i]}).map(function(s){return "<span style='color:"+COL[s[0]]+";font-weight:700'>"+s[0]+" "+s[1][i].toLocaleString()+(M=="c"?"":" 億")+"</span>"}).join("、"):"請點上面的縣市")+(M=="a"?"("+J.s.case[i].toLocaleString()+" 件)":"")}
+function sh(i){g.setAttribute("x1",X(i));g.setAttribute("x2",X(i));g.setAttribute("visibility","visible");R.innerHTML="<b>"+xs[i]+"</b>　"+(S.length?(function(){var G=S.filter(function(s){return s[1][i]!=null}).sort(function(a,b){return b[1][i]-a[1][i]});return G.length?G.map(function(s){return "<span style='color:"+COL[s[0]]+";font-weight:700;white-space:nowrap'>"+s[0]+" "+s[1][i].toLocaleString()+(M=="c"?"":" 億")+"</span>"+(M=="a"?"<small>("+J.n[s[0]][i].toLocaleString()+" 件)</small>":"")}).join("、"):"這一年縣市金額沒有公布,請點「全國」看總數"})():"請點上面的縣市")}
 sv.onpointermove=sv.onpointerdown=function(e){var r=sv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,b=0;for(var i=1;i<n;i++)if(Math.abs(X(i)-x)<Math.abs(X(b)-x))b=i;sh(b)};sh(n-1)}
-document.querySelectorAll("#cxm span").forEach(function(b){b.onclick=function(){M=b.dataset.m;document.querySelectorAll("#cxm span").forEach(function(x){x.className=x==b?"on":""});dr()}});R.style.minHeight="56px";
+document.querySelectorAll("#cxm span").forEach(function(b){b.onclick=function(){M=b.dataset.m;document.querySelectorAll("#cxm span").forEach(function(x){x.className=x==b?"on":""});dr()}});R.style.minHeight=innerWidth<620?"80px":"56px";
 if(document.readyState=="loading")document.addEventListener("DOMContentLoaded",dr);else dr();var w0=innerWidth;addEventListener("resize",function(){if(innerWidth!=w0){w0=innerWidth;dr()}})})();</script>""".replace("@N@", f"{C['全國'][-1]:,}").replace("@P@", f"{C['全國'][-2]:,}").replace("@A@", f"{S['amt'][-1]:,.1f}").replace("@B@", f"{S['amt'][-2]:,.1f}").replace("@TN@", f"{C[top][-1]:,}").replace("@T@", top) \
-        .replace("@YH@", "".join(f"<th>{y.replace('(', '<br><small>').replace(')', '</small>')}</th>" for y in Y)).replace("@CT@", ct).replace("@DT@", dt).replace("@D2@", d2).replace("@ZT@", zt).replace("@BT@", bt).replace("@PT@", pt).replace("@RT@", rt).replace("@SR@", sr) \
+        .replace("@YH@", "".join(f"<th>{y.replace('(', '<br><small>').replace(')', '</small>')}</th>" for y in Y)).replace("@CT@", ct).replace("@AT@", at).replace("@DT@", dt).replace("@D2@", d2).replace("@ZT@", zt).replace("@BT@", bt).replace("@PT@", pt).replace("@RT@", rt).replace("@SR@", sr) \
         .replace("@DJ@", dj).replace("@D@", J["asof"].replace("-", "/"))
 
 
@@ -2400,7 +2426,7 @@ td:first-child,th:first-child{{text-align:left}}th{{background:#f3eefb;position:
 td{{-webkit-tap-highlight-color:transparent}}tr.pk>td{{background:#fff3c4!important}}@media(hover:hover){{table tr:not(.pk):hover>td{{background:#faf6e6}}}}
 .rlow{{display:inline-block;background:#e60000;color:#fff;font-weight:700;font-size:12.5px;border-radius:8px;padding:2px 8px;margin:2px 0}}.k>div.lowk{{border:2px solid #e60000}}.k div>small{{display:block}}
 .lsb{{padding:8px 14px 0;font-size:14px}}.lsw{{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}}.lsn{{font-size:12px;color:#777;line-height:1.5}}.lsw .lsk{{display:block;border:1.5px solid #e60000;background:#fff;color:#c00000;border-radius:9px;padding:4px 10px;font-size:15.5px;font-weight:800;text-decoration:none;white-space:nowrap;line-height:1.35}}.lsw .lsk small{{display:block;font-size:11.5px;font-weight:500;color:#666;margin:0}}.half .lsk{{border-color:#ef7d00;color:#a85b00}}a.pipe{{display:block;color:inherit;text-decoration:none;border:1.5px solid #5a32a3;position:relative;padding-right:76px}}a.pipe small{{display:block;color:#666;font-size:12.5px;margin-top:2px}}a.pipe i{{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-style:normal;color:#5a32a3;font-weight:700;font-size:13px}}details.sub{{margin-top:8px}}details.sub summary{{cursor:pointer;font-size:13px;color:#5a32a3}}
-</style></head><body>
+</style></head><body>{NAV_HTML}
 {alert}
 <div class=cd><h2>🏠 台灣房市儀表板 <small style="color:#888;font-weight:400;font-size:12px">更新 {now}</small></h2>
 <div class=k>
@@ -2450,10 +2476,10 @@ td{{-webkit-tap-highlight-color:transparent}}tr.pk>td{{background:#fff3c4!import
 <div class=nt>依 2021 年 7 月至今的備查總戶數排名,十張圖用同一個刻度,可以直接比高低。2021 年只有下半年,<b>最後一年還沒過完</b>,都不能直接跟整年比。銀行、信託、建經公司是受託單位,不列入排名;同一集團用不同公司推案會分開算。</div></details>
 <div id=pm hidden><div class=pmb role=dialog aria-modal=true><button type=button id=pmx aria-label=關閉>✕</button><div id=pmc></div></div></div>
 
-<div class=cd><h3>💰 新推案價格:國泰房地產指數 {ca['期間']}</h3><div class=w><table class=st>{ca_tbl}</table></div>
+<div class=cd id=npc><h3>💰 新推案價格:國泰房地產指數 {ca['期間']}</h3><div class=w><table class=st>{ca_tbl}</table></div>
 <div class=nt>國泰指數看的是新推案「可能成交價」,跟上面內政部指數口徑不同,不能直接比。</div></div>
 
-<div class=cd><h3>🏗 預售屋推案量 {ca['期間']}</h3><div class=k>
+<div class=cd id=npq><h3>🏗 預售屋推案量 {ca['期間']}</h3><div class=k>
 <div><small>國泰:新推個案</small><b>{ca['推案件數']} 件</b><small>{ca['推案戶數']:,} 戶,季增 {ca['戶數季增']}%</small></div>
 <div><small>國泰:總推案金額</small><b>{ca['推案金額億']:,} 億</b><small>季增 {ca['金額季增']}%;30 天銷售率 {ca['銷售率30天']}%</small></div>
 <div><small>591:六都+新竹新案總銷</small><b>{p5['六都新竹總銷億']:,} 億</b><small>季增 {p5['季增']}%・年增 {p5['年增']}%;前三季全國 {p5['前三季全國兆']} 兆,7 年新低</small></div></div></div>
