@@ -2828,6 +2828,40 @@ def _notice():
             say(f"  [house] {f} 聲明沒放上: {e!r}")
 
 
+VER_JS = """<!--ntc--><script>(function(){var V='__PV__',last=0,no='';function ck(){if(document.hidden||Date.now()-last<60000)return;last=Date.now();fetch('ver.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){t=t.trim();if(!/^\\d{14}$/.test(t)||t<=V||t===no||document.getElementById('pvbar'))return;
+var d=document.createElement('div');d.id='pvbar';d.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483000;background:#1a5fb4;color:#fff;border-radius:999px;padding:9px 8px 9px 18px;font-size:15px;font-weight:800;box-shadow:0 4px 16px rgba(0,0,0,.35);cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:10px';
+d.innerHTML="<span>🔄 有新資料,點我更新</span><span title='先不要' style='padding:0 10px;border-left:1px solid rgba(255,255,255,.4)'>✕</span>";
+d.onclick=function(e){if(e.target===d.lastChild){no=t;d.remove();return}location.replace(location.pathname+'?v='+t)};document.body.appendChild(d)}).catch(function(){})}
+document.addEventListener('visibilitychange',ck);window.addEventListener('pageshow',ck);window.addEventListener('focus',ck);setInterval(ck,600000)})();</script><!--/ntc-->"""
+
+
+def _ver():
+    """🔄 有新資料提醒:兩個網頁記住自己的版本,開著沒關的分頁回到畫面時比對 docs/ver.txt。內容真的有變才換版本
+    (只差更新時間不算,免得白白提醒);包在 ntc 標記裡,公開版 tw-house 會自動拿掉"""
+    import glob
+    import hashlib
+    try:
+        fs = ("docs/house.html", "docs/pipeline.html")
+        P = {f: re.sub(r"<!--ntc-->.*?<!--/ntc-->", "", open(f, encoding="utf-8").read(), flags=re.S) for f in fs}
+        h = hashlib.md5()
+        for f in fs:
+            h.update(re.sub(r"20\d\d/\d\d/\d\d \d\d:\d\d|網頁產生 [\d/]+", "", P[f]).encode())
+        for f in sorted(glob.glob("docs/*.json")):
+            h.update(open(f, "rb").read())
+        k, vf, hf = h.hexdigest(), "docs/ver.txt", os.path.join(D, "ver_hash.txt")
+        old = [open(f).read().strip() if os.path.exists(f) else "" for f in (vf, hf)]
+        v = old[0] if old[1] == k and re.fullmatch(r"\d{14}", old[0]) else datetime.now(TW).strftime("%Y%m%d%H%M%S")
+        for f in fs:
+            t = open(f, encoding="utf-8").read()
+            i = t.rindex("</body>") if "</body>" in t else len(t)
+            open(f, "w", encoding="utf-8").write(t[:i] + VER_JS.replace("__PV__", v) + t[i:])
+        open(vf, "w").write(v)
+        open(hf, "w").write(k)
+        say(f"  [house] 網頁版本 {v}" + ("(內容沒變)" if v == old[0] else ""))
+    except Exception as e:
+        say(f"  [house] 新資料提醒沒放上: {e!r}")
+
+
 if __name__ == "__main__":
     _sync()
     _no_merge()
@@ -2838,3 +2872,4 @@ if __name__ == "__main__":
         fetch()
     render()
     _notice()
+    _ver()
